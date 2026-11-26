@@ -6,6 +6,7 @@ This fork tracks [voidauth/voidauth](https://github.com/voidauth/voidauth).
 
 | Upstream base | Merged on |
 |---|---|
+| `dbf6b35` | 2026-11-26 |
 | `9506094` | 2026-11-18 |
 | `dd4289c` | 2026-11-13 |
 | `cd6da7a` | 2026-11-08 |
@@ -23,6 +24,12 @@ This fork tracks [voidauth/voidauth](https://github.com/voidauth/voidauth).
 | `b34e524` | 2026-08-26 |
 
 ## Fork changes
+
+### [Unreleased]
+
+#### Upstream sync
+
+- **2026-11-26 sync (6 commits)**: **MFA page** — improved styling and messaging, with a `reason` query parameter (user vs client MFA). **Email subjects** — fixed HTML-escaped `APP_TITLE` in the default subject templates. **Authorization hardening** — client group access is now enforced for existing grants and token claims (`loadExistingGrant`, `extraTokenClaims`), redirect URIs reject ambiguous/double-encoded paths (`hasAmbiguousUrlPath`), and `sessionDomainReaches` falls back to the exact `APP_URL` host when no session domain is configured. **Invitations** — challenge validation moved into the `getInvitation` lookup; registration/passkey flows tightened. **Declared clients** — `CLIENT_MFA_REQUIRED` renamed to `CLIENT_REQUIRE_MFA` (breaking for label/env users). **Misc** — bulk user deletion ends sessions and removes OIDC payloads, passkey password reset ends sessions, email changes clear verification, avatar upload actor fix, Docker login-action bump. Fork adaptation: `server/util/cors.ts` updated for the URL-typed `hrefIsWildcardMatch`. No migrations
 
 ### [1.23.0] - 2026-11-18
 
