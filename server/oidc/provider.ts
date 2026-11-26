@@ -8,7 +8,7 @@ import { getCookieKeys, getJWKs, makeKeysValid } from '../db/key'
 import { interactionPolicy } from 'oidc-provider'
 import { isExpired, isUnapproved, isUnverifiedEmail, loginFactors, type amrFactor } from '@shared/user'
 import assert from 'assert'
-import { hrefIsWildcardMatch, wildcardRedirect } from '@shared/url'
+import { hasAmbiguousUrlPath, hrefIsWildcardMatch, wildcardRedirect } from '@shared/url'
 import type { IncomingMessage, ServerResponse } from 'http'
 import { getProxyAuthWithCache } from '../db/proxyAuth'
 import { RESPONSE_TYPES } from '@shared/api-request/admin/ClientUpsert'
@@ -138,31 +138,40 @@ loginPromptPolicy.checks.add(new Check('user_mfa_required',
 ))
 
 const consentPromptPolicy = modifiedInteractionPolicy.get('consent') as interactionPolicy.Prompt
+
+async function assertClientGroupAccess(clientId: string | undefined, accountId: string | undefined) {
+  if (!clientId || !accountId) {
+    return
+  }
+
+  const client = await getClient(clientId)
+  if (!client?.groups.length) {
+    return
+  }
+
+  const user = await getUserById(accountId)
+  if (user && (user.groups.some(g => g.name === ADMIN_GROUP) || user.groups.some(g => client.groups.includes(g.name)))) {
+    return
+  }
+
+  const error: errors.OIDCProviderError = {
+    statusCode: 403,
+    error: 'user_group_missing',
+    error_description: 'missing any security group that would give access to the resource',
+    allow_redirect: false,
+    status: 403,
+    expose: true,
+    name: 'user_group_missing',
+    message: 'user_group_missing',
+  }
+  throw error
+}
+
 consentPromptPolicy.checks.add(new Check('user_group_missing',
   'missing any security group that would give access to the resource',
   'user_group_missing', async (ctx) => {
     const { oidc } = ctx
-    if (oidc.client?.clientId && oidc.account?.accountId) {
-      const client = await getClient(oidc.client.clientId)
-      if (client?.groups.length) {
-        const user = await getUserById(oidc.account.accountId)
-        if (user && !user.groups.some(g => g.name === ADMIN_GROUP) && !user.groups.some(g => client.groups.includes(g.name))) {
-          // Throw oidc error
-          const error: errors.OIDCProviderError = {
-            statusCode: 403,
-            error: 'user_group_missing',
-            error_description: 'missing any security group that would give access to the resource',
-            allow_redirect: false,
-            status: 403,
-            expose: true,
-            name: 'user_group_missing',
-            message: 'user_group_missing',
-          }
-          throw error
-        }
-      }
-    }
-
+    await assertClientGroupAccess(oidc.client?.clientId, oidc.account?.accountId)
     return Check.NO_NEED_TO_PROMPT
   },
 ))
@@ -424,6 +433,17 @@ async function getNextConfig() {
       }
       return code.scopes.has('offline_access') || (client.applicationType === 'web' && client.clientAuthMethod === 'none')
     },
+    loadExistingGrant: async (ctx) => {
+      const { oidc } = ctx
+      await assertClientGroupAccess(oidc.client?.clientId, oidc.session?.accountId)
+      const grantId = oidc.result?.consent?.grantId || (oidc.client && oidc.session?.grantIdFor(oidc.client.clientId))
+      return grantId ? oidc.provider.Grant.find(grantId) : undefined
+    },
+    extraTokenClaims: async (ctx, token) => {
+      const accountId = 'accountId' in token ? token.accountId : undefined
+      await assertClientGroupAccess(ctx.oidc.client?.clientId, accountId)
+      return undefined
+    },
     renderError: (ctx, out, _error) => {
     // If ctx status is 403, redirect to forbidden page instead
       if (ctx.status === 403) {
@@ -544,20 +564,28 @@ async function createProvider(): Promise<Provider> {
   // eslint-disable-next-line @typescript-eslint/unbound-method
   const { redirectUriAllowed, postLogoutRedirectUriAllowed } = nextProvider.Client.prototype
   nextProvider.Client.prototype.redirectUriAllowed = function newRedirectUriAllowed(redirectUri) {
+    const redirectURL = URL.parse(redirectUri)
+
+    if (!redirectURL) {
+      // Call the default redirectUriAllowed function
+      return redirectUriAllowed.call(this, redirectUri)
+    }
+
+    if (hasAmbiguousUrlPath(redirectURL)) {
+      return false
+    }
+
     if (Provider.ctx?.oidc.params?.client_id === 'auth_internal_client') {
       // auth_internal_client redirect_uri is allowed if hostname is reachable by session domain
-      const redirectURL = URL.parse(redirectUri)
-      return !!redirectURL && sessionDomainReaches(redirectURL.hostname)
+      return sessionDomainReaches(redirectURL.hostname)
     }
 
     // proxyauth_internal_client redirect_uri is formatted like proxyauth callback
     // and proxyauth_url redirect can be reached by session domain
     if (Provider.ctx?.oidc.params?.client_id === 'proxyauth_internal_client') {
-      const redirectURL = URL.parse(redirectUri)
-      const proxyAuthURLParam = redirectURL?.searchParams.get('proxyauth_url')
+      const proxyAuthURLParam = redirectURL.searchParams.get('proxyauth_url')
       const proxyAuthURL = proxyAuthURLParam ? URL.parse(proxyAuthURLParam) : null
-      return !!redirectURL
-        && sessionDomainReaches(redirectURL.hostname)
+      return sessionDomainReaches(redirectURL.hostname)
         && redirectURL.pathname.endsWith('/api/proxyauth_cb')
         && !!proxyAuthURL
         && sessionDomainReaches(proxyAuthURL.hostname)
@@ -565,7 +593,7 @@ async function createProvider(): Promise<Provider> {
 
     // Check if any client redirectUris are a wildcard match
     if (this.redirectUris?.some((r: string) => {
-      return r.includes('*') && hrefIsWildcardMatch(r, redirectUri)
+      return r.includes('*') && hrefIsWildcardMatch(r, redirectURL)
     })) {
       return true
     }
@@ -575,8 +603,9 @@ async function createProvider(): Promise<Provider> {
   }
   nextProvider.Client.prototype.postLogoutRedirectUriAllowed = function newPostLogoutRedirectUriAllowed(postLogoutRedirectUri: string) {
     // Check if any client postLogoutRedirectUris are a wildcard match
-    if (this.postLogoutRedirectUris?.some((r: string) => {
-      return r.includes('*') && hrefIsWildcardMatch(r, postLogoutRedirectUri)
+    const postLogoutRedirectURL = URL.parse(postLogoutRedirectUri)
+    if (postLogoutRedirectURL && this.postLogoutRedirectUris?.some((r: string) => {
+      return r.includes('*') && hrefIsWildcardMatch(r, postLogoutRedirectURL)
     })) {
       return true
     }

@@ -395,8 +395,8 @@ function registerClientVariable(clients: Map<string, ClientResponse>,
       case 'CLIENT_SKIP_CONSENT':
         client.skip_consent = validateClientVar(value, zod.stringbool())
         break
-      case 'CLIENT_MFA_REQUIRED':
-        client.mfa_required = validateClientVar(value, zod.stringbool())
+      case 'CLIENT_REQUIRE_MFA':
+        client.require_mfa = validateClientVar(value, zod.stringbool())
         break
       case 'CLIENT_HIDE_FROM_HOME':
         client.hide_from_home = validateClientVar(value, zod.stringbool())
@@ -773,6 +773,10 @@ export function getSessionDomain(): string | undefined {
 export function sessionDomainReaches(hostName: string): boolean {
   const targetDomain = getBaseDomain(hostName)
   const sessionDomain = getSessionDomain()
+  if (!sessionDomain) {
+    return hostName === appUrl().hostname
+  }
+
   // Add dot to start of sessionDomain if it doesn't already have one, to prevent false positives
   const dotSD = sessionDomain && !sessionDomain.startsWith('.') ? '.' + sessionDomain : sessionDomain
   return targetDomain === sessionDomain || !!(dotSD && hostName.endsWith(dotSD))
