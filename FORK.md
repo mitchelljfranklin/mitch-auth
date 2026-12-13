@@ -35,6 +35,8 @@ gh repo set-default mitchelljfranklin/mitch-auth   # with two remotes gh otherwi
 | H14 | `frontend/src/app/pages/admin/emails/emails.component.ts` | Email preview iframe `sandbox=""` | `npm run fork:check` |
 | H15 | `frontend/src/app/services/auth.service.ts` | `createInteraction` treats opaque status-0 responses as success | `npm run fork:check` |
 | H16 | `frontend/src/app/pages/mfa/mfa.component.ts` | MFA cancel navigates to `/` with `replaceUrl` (never `history.back()`) | `npm run fork:check` |
+| H17 | `server/routes/interaction.ts` | Password lockout fast-path runs `timingEqualizedReject(password)` before the 401, so a locked account answers with the same latency as a wrong password (upstream returns immediately) | `npm run fork:check` |
+| H18 | `server/routes/public.ts` | `send_password_reset` returns 200 without creating a token or sending mail for `ldapSource` users (their password lives in the directory) | `npm run fork:check` |
 
 ## Fork feature divergences
 

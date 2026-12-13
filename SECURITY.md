@@ -71,11 +71,25 @@ unless they request anonymity.
 configurable memory, parallelism, and iteration parameters. No plaintext
 passwords are stored.
 
+**Password lockout** - 10 failed password attempts within 10 minutes lock
+the account for 10 minutes. Failures are counted per account in the
+`password_failed_attempt` table and purged by the maintenance job. The
+lockout response is timing-equalized with a wrong-password response, so
+it does not reveal whether an account exists. Passkey login and the
+Basic-auth ProxyAuth path keep their own throttles and are unaffected.
+
+**Password changes** require an authenticated session but not the current
+password (upstream behavior), and end every session the account holds
+afterwards. Self-service reset requests always answer identically whether
+or not the account exists and never report whether the email was sent.
+
 **LDAP‑synced users** authenticate via LDAP simple bind against the
 remote directory through `ldapts`. The LDAP bind password is sent over
-the wire — TLS (`ldaps://`) should be used in production. A failed LDAP
-bind falls through to the local Argon2id check (which also fails since
-synced users have no local hash), so the result is always correct.
+the wire — TLS (`ldaps://`) should be used in production. A failed bind
+is rejected outright: synced users never fall back to a local Argon2id
+hash, and any hash stored on the row is ignored. Self-service password
+reset is acknowledged for these accounts without creating a token,
+because the password lives in the directory.
 
 **MFA** is enforced via TOTP (time‑based one‑time password) and
 WebAuthn passkeys. Per‑user and per‑group MFA requirements are

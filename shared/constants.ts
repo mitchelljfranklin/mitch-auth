@@ -46,6 +46,7 @@ export const TTLs = {
   PASSKEY_AUTHN: 5 * MINUTE,
   TOTP_VERIFICATION: 10 * MINUTE,
   TOTP_FAILED_ATTEMPT: 30 * MINUTE,
+  PASSWORD_FAILED_ATTEMPT: 30 * MINUTE,
 
   // Retention window for the email_log table, which contains copies of sent emails
   EMAIL_LOG: 30 * DAY,

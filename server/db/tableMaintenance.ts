@@ -15,12 +15,14 @@ import type { TOTP } from '@shared/db/TOTP'
 import type { EmailLog } from '@shared/db/EmailLog'
 import { TTLs } from '@shared/constants'
 import type { TOTPFailedAttempt } from '@shared/db/TOTPFailedAttempt'
+import type { PasswordFailedAttempt } from '@shared/db/PasswordFailedAttempt'
 import { logger } from '../util/logger'
 import type { DeepWritable } from '@shared/utils'
 import type { ClientLogoAsset, UploadedAsset } from '@shared/db/Asset'
 import { deleteUnreferencedAsset } from './uploaded'
 import type { User } from '@shared/db/User'
 
+// should contain every table that has an 'expiresAt' column
 export async function clearAllExpiredEntries() {
   await db().delete().table<Key>(TABLES.KEY).where('expiresAt', '<', new Date())
   await db().delete().table<Consent>(TABLES.CONSENT).where('expiresAt', '<', new Date())
@@ -32,6 +34,7 @@ export async function clearAllExpiredEntries() {
   await db().delete().table<PasskeyAuthentication>(TABLES.PASSKEY_AUTHENTICATION).where('expiresAt', '<', new Date())
   await db().delete().table<TOTP>(TABLES.TOTP).where('expiresAt', '<', new Date())
   await db().delete().table<TOTPFailedAttempt>(TABLES.TOTP_FAILED_ATTEMPT).where('expiresAt', '<', new Date())
+  await db().delete().table<PasswordFailedAttempt>(TABLES.PASSWORD_FAILED_ATTEMPT).where('expiresAt', '<', new Date())
   // email_log rows have no expiry column; retain for a fixed audit window
   await db().delete().table<EmailLog>(TABLES.EMAIL_LOG)
     .where('createdAt', '<', new Date(Date.now() - TTLs.EMAIL_LOG * 1000))

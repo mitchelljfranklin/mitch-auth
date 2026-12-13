@@ -46,7 +46,7 @@ For a user to add additional passkeys to their account and onboard new devices t
 </p>
 
 ## Forgot Password
-Shown when the "Forgot Password" button on the login page is clicked, here a user can enter their username or email and receive a [Reset Password](#reset-password) link.
+Shown when the "Forgot Password" button on the login page is clicked, here a user can enter their username or email and receive a [Reset Password](#reset-password) link. The page always shows the same confirmation whether or not an account matches, and it no longer reports whether the email was actually sent — contact an administrator if no email arrives. Accounts synced from an external LDAP directory cannot reset their password here; they must change it in the directory.
 <p align=center>
 <img src="/public/screenshots/0b408bca-993f-452d-a6f3-b2e5a70ed4dc.png" width="375" />
 </p>
@@ -59,7 +59,7 @@ Show when user follows a password reset link either from email or sent by an adm
 </p>
 
 ## Profile Settings
-The default page when a user navigates directly to VoidAuth, here a user can change their profile settings, email address, password, add a passkey, or manage their account.
+The default page when a user navigates directly to VoidAuth, here a user can change their profile settings, email address, password, add a passkey, or manage their account. Changing or setting the password ends every other session on the account, including the current one, so the user is asked to sign in again. The account card also offers "Sign Out All Sessions" without changing the password. After 10 failed password attempts within 10 minutes an account is locked for 10 minutes.
 <p align=center>
 <img src="/public/screenshots/091a0122-75d7-44d0-9c97-e395c945cf4f.png" width="375" />
 </p>

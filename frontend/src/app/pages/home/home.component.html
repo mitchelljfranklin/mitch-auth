@@ -53,10 +53,11 @@
           @if (canUploadAvatar) {
             <button mat-stroked-button type="button" (click)="avatarFile.click()">
               <mat-icon fontSet="material-icons-round">upload</mat-icon>
-              {{
-                (user?.avatarUrl ? "settings.sections.profile.actions.replace-avatar" : "settings.sections.profile.actions.upload-avatar")
-                  | translate
-              }}
+              @if (user?.avatarUrl) {
+                {{ "settings.sections.profile.actions.replace-avatar" | translate }}
+              } @else {
+                {{ "settings.sections.profile.actions.upload-avatar" | translate }}
+              }
             </button>
           }
           @if ((user?.avatarUrl && !removeAvatarSelected()) || selectedAvatar()) {
@@ -125,7 +126,6 @@
       } @else {
         <app-password-set
           style="width: 100%; margin-top: 0px"
-          [oldPassword]="user?.hasPassword ? passwordForm.controls.oldPassword : undefined"
           [newPassword]="passwordForm.controls.newPassword"
           [confirmPassword]="passwordForm.controls.confirmPassword"
         >
@@ -253,6 +253,9 @@
   <mat-card-content>
     <form>
       <mat-card-actions>
+        <button mat-flat-button type="button" (click)="signOutAllSessions()">
+          {{ "settings.sections.security.sessions.sign-out.label" | translate }}
+        </button>
         @if (!ldapManaged) {
           <span
             [matTooltip]="

@@ -153,6 +153,7 @@ docker compose logs voidauth
 - Argon2id password hashing for local accounts
 - Encryption-at-rest with configurable storage key
 - Rate limiting on login, API, and password reset endpoints
+- Account lockout after 10 failed password attempts within 10 minutes, with timing-equalized responses
 - Helmet security headers with a strict, build-hash-pinned CSP
 - Hardened embedded LDAP server: per-source bind-failure backoff, connection caps, idle timeouts
 - Regularly scanned with OWASP ZAP and internally security-reviewed; findings and fixes are tracked publicly in the [changelog](CHANGELOG.md). This fork has **not** been independently audited.

@@ -63,6 +63,7 @@ import { TABLES } from '@shared/db'
 import type { InvitationCustomClaim, UserCustomClaim } from '@shared/db/CustomClaim'
 import { updatePasskeyPromptValidator } from '@shared/api-request/UpdatePasskeyPrompt'
 import { transferInvitationAvatar } from '../db/avatar'
+import { getPasswordLockoutUntil, recordPasswordFailure } from '../db/passwordAttempt'
 
 // Hash of an unusable password, verified against when the submitted username
 // does not exist so that response timing does not reveal valid usernames
@@ -821,8 +822,16 @@ router.post('/login',
       return
     }
 
+    if (await getPasswordLockoutUntil(user.id)) {
+      // fork-seam: keep the lockout fast-path indistinguishable from a wrong password
+      await timingEqualizedReject(password)
+      res.sendStatus(401)
+      return
+    }
+
     // check user password
     if (!await checkPasswordHash(user.id, password)) {
+      await recordPasswordFailure(user.id)
       res.sendStatus(401)
       return
     }

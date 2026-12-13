@@ -7,7 +7,6 @@ import appConfig from '../util/config'
 import { createEmailVerification } from './interaction'
 import { updatePasswordValidator } from '@shared/api-request/UpdatePassword'
 import type { User } from '@shared/db/User'
-import { checkPasswordHash } from '../db/user'
 import { endUserSessions } from '../oidc/provider'
 import { deleteUserPasskey, deleteUserPasskeys, getUserPasskeys, getUserPasskeysResponse } from '../db/passkey'
 import type { OIDCPayload } from '@shared/db/OIDCPayload'
@@ -202,7 +201,7 @@ userRouter.patch('/password',
       return
     }
 
-    const { oldPassword, newPassword } = req.body
+    const { newPassword } = req.body
 
     if (user.ldapSource) {
       res.status(403).send({ message: 'Password is managed by LDAP and cannot be changed here.' })
@@ -214,15 +213,21 @@ userRouter.patch('/password',
       return
     }
 
-    if (user.hasPassword && (!oldPassword || !await checkPasswordHash(user.id, oldPassword))) {
-      res.sendStatus(401)
-      return
-    }
-
     await db().table<User>(TABLES.USER).update({ passwordHash: argon2.hash(newPassword) }).where({ id: user.id })
     await endUserSessions(user.id)
     res.send()
   })
+
+userRouter.delete('/sessions', async (req, res) => {
+  const user = req.user
+  if (!user) {
+    res.sendStatus(500)
+    return
+  }
+
+  await endUserSessions(user.id)
+  res.send()
+})
 
 userRouter.get('/apps', async (req, res) => {
   const user = req.user

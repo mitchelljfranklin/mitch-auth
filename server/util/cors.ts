@@ -27,7 +27,7 @@ export function corsForClient(_ctx: unknown, origin: string, client: CorsClient)
     }
 
     const parsed = URL.parse(uri)
-    if (parsed?.protocol && parsed.host && hrefIsWildcardMatch(`${parsed.protocol}//${parsed.host}`, originUrl)) {
+    if (parsed?.protocol && parsed.host && hrefIsWildcardMatch(`${parsed.protocol}//${parsed.host}`, origin)) {
       return true
     }
   }

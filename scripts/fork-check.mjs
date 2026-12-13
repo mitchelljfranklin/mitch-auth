@@ -47,6 +47,8 @@ const checks = [
   ['frontend/src/app/pages/admin/emails/emails.component.ts', /sandbox=""/, 'H14 email preview iframe sandbox'],
   ['frontend/src/app/services/auth.service.ts', /e\.status === 0/, 'H15 opaque redirect handled as success'],
   ['frontend/src/app/pages/mfa/mfa.component.ts', /replaceUrl: true/, 'H16 deterministic MFA cancel'],
+  ['server/routes/interaction.ts', /fork-seam: keep the lockout fast-path[\s\S]{0,200}?await timingEqualizedReject\(password\)/, 'H17 lockout timing equalization'],
+  ['server/routes/public.ts', /fork-seam: LDAP-managed accounts authenticate only against the directory[\s\S]{0,200}?user\.ldapSource\) \{\r?\n\s+res\.send\(\)/, 'H18 LDAP users cannot request a password reset'],
   ['server/util/redact.ts', /redactChallenges/, 'H9 email body redaction helper'],
   ['server/util/login-timing.ts', /timingEqualizedReject/, 'H12 login timing equalization'],
   ['server/cli/index-html.ts', /extractAngularScriptSrc/, 'H13 CSP script-src mirror helper'],
