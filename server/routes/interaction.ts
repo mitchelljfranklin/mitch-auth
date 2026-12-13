@@ -1,6 +1,6 @@
 import { Router, type Response } from 'express'
 import { getSession, provider } from '../oidc/provider'
-import { checkPasswordHash, getUserById, getUserByInput } from '../db/user'
+import { checkPassword, getUserById, getUserByInput } from '../db/user'
 import { addConsent, getConsentScopes, getExistingConsent } from '../db/consent'
 import type { Redirect } from '@shared/api-response/Redirect'
 import type { PasskeyRegisterResponse } from '@shared/api-response/PasskeyRegisterResponse'
@@ -63,7 +63,7 @@ import { TABLES } from '@shared/db'
 import type { InvitationCustomClaim, UserCustomClaim } from '@shared/db/CustomClaim'
 import { updatePasskeyPromptValidator } from '@shared/api-request/UpdatePasskeyPrompt'
 import { transferInvitationAvatar } from '../db/avatar'
-import { getPasswordLockoutUntil, recordPasswordFailure } from '../db/passwordAttempt'
+import { getPasswordLockoutUntil, recordPasswordOutcome } from '../db/passwordAttempt'
 
 // Hash of an unusable password, verified against when the submitted username
 // does not exist so that response timing does not reveal valid usernames
@@ -830,8 +830,9 @@ router.post('/login',
     }
 
     // check user password
-    if (!await checkPasswordHash(user.id, password)) {
-      await recordPasswordFailure(user.id)
+    const passwordResult = await checkPassword(user.id, password)
+    if (passwordResult !== 'ok') {
+      await recordPasswordOutcome(user.id, passwordResult)
       res.sendStatus(401)
       return
     }

@@ -3,7 +3,7 @@ import net, { type Socket } from 'node:net'
 import tls from 'node:tls'
 import appConfig from '../util/config'
 import { logger, purgeAsyncLog } from '../util/logger'
-import { checkPasswordHash } from '../db/user'
+import { checkPassword } from '../db/user'
 import { userCanLogin } from '../util/auth'
 import {
   dnEqual,
@@ -269,10 +269,14 @@ async function handleBind(connection: LDAPConnection, messageId: number, op: BER
 
     // not using defined bind dn, check if it is a user
     const user = await getLDAPUserIdByDN(dn)
-    if (!user || !password || !await checkPasswordHash(user.id, password)) {
+    const passwordResult = user && password ? await checkPassword(user.id, password) : 'invalid'
+    if (!user || passwordResult !== 'ok') {
       logger({ level: 'debug', message: 'LDAP bind request with invalid user credentials' })
       // fork-seam: record failed user bind
-      recordBindFailure(connection.socket)
+      // fork-seam: an unreachable directory is not a credential failure
+      if (passwordResult !== 'unavailable') {
+        recordBindFailure(connection.socket)
+      }
       connection.socket.write(ldapResult(messageId, 0x61, RESULT_INVALID_CREDENTIALS))
       return
     }

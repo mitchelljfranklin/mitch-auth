@@ -4,6 +4,7 @@ import { TABLES } from '@shared/db'
 import type { PasswordFailedAttempt } from '@shared/db/PasswordFailedAttempt'
 import { db } from './db'
 import { createExpiration } from './util'
+import type { PasswordVerification } from './user'
 
 const PASSWORD_MAX_FAILED_ATTEMPTS = 10
 const PASSWORD_FAILED_ATTEMPT_WINDOW = 10 * MINUTE
@@ -16,6 +17,17 @@ export async function recordPasswordFailure(userId: string): Promise<void> {
     expiresAt: createExpiration(TTLs.PASSWORD_FAILED_ATTEMPT),
     createdAt: new Date(),
   })
+}
+
+/**
+ * Record a failed login attempt only when the password was actually rejected.
+ * A directory outage ('unavailable') leaves the account untouched, so an LDAP
+ * problem can never lock a user out of a working account.
+ */
+export async function recordPasswordOutcome(userId: string, verification: PasswordVerification): Promise<void> {
+  if (verification === 'invalid') {
+    await recordPasswordFailure(userId)
+  }
 }
 
 export async function getPasswordLockoutUntil(userId: string): Promise<Date | null> {

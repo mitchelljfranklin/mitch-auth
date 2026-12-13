@@ -28,6 +28,10 @@ This fork tracks [voidauth/voidauth](https://github.com/voidauth/voidauth).
 
 ### [Unreleased]
 
+#### Security
+
+- **LDAP outages no longer count toward the password lockout** (#49) - LDAP bind outcomes are now tri-state (`ok` / `invalid` / `unavailable`) instead of a boolean. Only credentials the directory actually rejected are recorded as password failures for the login lockout, and only those trip the embedded LDAP server's per-source backoff; an unreachable directory leaves accounts and backoff state untouched, so an outage can no longer lock a working account for 10 minutes after recovery. `test:ldap-sync` covers the classification (including real binds against the embedded LDAP server) and the recording policy. Fork divergence H19, enforced by `fork:check`.
+
 #### Upstream sync
 
 - **2026-12-14 sync (16 commits)**: **Password attempt lockout** - 10 failed password attempts within 10 minutes lock the account for 10 minutes (`password_failed_attempt` table + migration, purged by the maintenance job). **Password change** - no longer requires the current password (`oldPassword` removed from the API and UI) and ends every session afterwards; new "Sign Out All Sessions" button on the profile page. **Password reset** - requests no longer reveal whether an account exists or whether the email was sent, and a completed reset ends all sessions. **URL matching** - ProxyAuth and OIDC redirect matching now use the raw URL string with a full-URL ambiguity check (`hasAmbiguousUrl`), so ambiguous path segments are rejected in wildcard matches too. **Declared clients** - Docker label clients are refreshed by a one-minute poll instead of a socket event listener. **Misc** - new OIDC apps get a generated client ID, redirect URI line-wrapping, list styling fix, CodeQL v4.39.4. Fork adaptations: `server/util/cors.ts` updated for the string-based `hrefIsWildcardMatch`; LDAP-managed users are skipped by `send_password_reset` (H18); the lockout fast-path is timing-equalized (H17); `SECURITY.md` corrected - LDAP users never fall back to a local hash. No other migrations
