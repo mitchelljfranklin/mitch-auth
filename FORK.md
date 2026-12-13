@@ -37,6 +37,7 @@ gh repo set-default mitchelljfranklin/mitch-auth   # with two remotes gh otherwi
 | H16 | `frontend/src/app/pages/mfa/mfa.component.ts` | MFA cancel navigates to `/` with `replaceUrl` (never `history.back()`) | `npm run fork:check` |
 | H17 | `server/routes/interaction.ts` | Password lockout fast-path runs `timingEqualizedReject(password)` before the 401, so a locked account answers with the same latency as a wrong password (upstream returns immediately) | `npm run fork:check` |
 | H18 | `server/routes/public.ts` | `send_password_reset` returns 200 without creating a token or sending mail for `ldapSource` users (their password lives in the directory) | `npm run fork:check` |
+| H19 | `server/ldap/sync.ts`, `server/db/user.ts`, `server/db/passwordAttempt.ts`, `server/routes/interaction.ts`, `server/ldap/server.ts` | LDAP bind outcomes are tri-state (`ok`/`invalid`/`unavailable`, upstream returns a boolean). Only `invalid` is recorded as a password failure for the login lockout and as a bind failure for the embedded LDAP backoff, so a directory outage can never lock users out or trip per-source backoff | `npm run fork:check` + `npm run test:ldap-sync` |
 
 ## Fork feature divergences
 

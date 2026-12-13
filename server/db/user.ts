@@ -188,20 +188,27 @@ export async function getUserByUsername(username: string): Promise<UserDetails |
   return await getUserById(userId)
 }
 
+/** Outcome of a password check: 'unavailable' means the check could not be
+ * completed (LDAP outage), not that the password was wrong. */
+export type PasswordVerification = 'ok' | 'invalid' | 'unavailable'
+
 /**
  * Verify a user's password.  Users linked to an external LDAP directory
  * (ldapSource + ldapExternalId) are authenticated **only** by an LDAP simple
  * bind; any local password hash is ignored.  All other users are verified
  * against their argon2 hash.
+ *
+ * Returns 'unavailable' when the directory could not be reached, so callers
+ * can avoid treating an outage as a wrong password.
  */
-export async function checkPasswordHash(userId: string, password: string): Promise<boolean> {
+export async function checkPassword(userId: string, password: string): Promise<PasswordVerification> {
   if (!password) {
-    return false
+    return 'invalid'
   }
 
   const user = await db().select().table<User>(TABLES.USER).where({ id: userId }).first()
   if (!user) {
-    return false
+    return 'invalid'
   }
 
   if (user.ldapSource && user.ldapExternalId) {
@@ -210,22 +217,29 @@ export async function checkPasswordHash(userId: string, password: string): Promi
       message: `Attempting LDAP bind auth for user: ${user.username}, DN: ${user.ldapExternalId}`,
     })
 
-    if (await verifyLDAPPassword(user.ldapExternalId, password)) {
+    const result = await verifyLDAPPassword(user.ldapExternalId, password)
+
+    if (result === 'ok') {
       logger({
         level: 'debug',
         message: `LDAP bind auth succeeded for user: ${user.username}`,
       })
-      return true
+      return 'ok'
     }
 
     logger({
       level: 'debug',
-      message: `LDAP bind auth failed for user: ${user.username}`,
+      message: `LDAP bind auth ${result} for user: ${user.username}`,
     })
-    return false
+    return result
   }
 
-  return !!user.passwordHash && argon2.verify(user.passwordHash, password)
+  return (!!user.passwordHash && await argon2.verify(user.passwordHash, password)) ? 'ok' : 'invalid'
+}
+
+/** Boolean wrapper for callers that only need success/failure (e.g. HTTP Basic auth). */
+export async function checkPasswordHash(userId: string, password: string): Promise<boolean> {
+  return await checkPassword(userId, password) === 'ok'
 }
 
 export async function findAccount(_: KoaContextWithOIDC | null, id: string): Promise<Account | undefined> {

@@ -36,7 +36,12 @@ docker rm -f voidauth-test-db
 - **admin-sync-harness**: sync-granted `auth_admins` membership survives while the
   user is in the configured LDAP admin group and is revoked when they leave it;
   manually assigned memberships are never touched; both `LDAP_SYNC_ADMIN_GROUP_NAME`
-  diagnostics (group missing from directory; no `memberOf` match) fire.
+  diagnostics (group missing from directory; no `memberOf` match) fire; new LDAP
+  users are provisioned with `skipPasskeyPrompt`/provenance columns; LDAP users
+  ignore local password hashes; LDAP bind outcomes are tri-state (`ok`/`invalid`/
+  `unavailable`), with a real bind against the embedded LDAP server for the
+  credential cases and an unreachable URL for the outage case; only rejected
+  credentials write a `password_failed_attempt` row (issue #49).
 
 These import real server modules (database layer, crypto, LDAP sync logic), so they
 catch wiring and SQL regressions that type checking cannot.

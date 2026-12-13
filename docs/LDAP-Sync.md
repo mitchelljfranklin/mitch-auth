@@ -230,7 +230,7 @@ LDAP bind auth succeeded for user: jdoe
 ```
 
 Error cases:
-- **`LDAP bind failed: invalid credentials for DN: …`** — wrong password or DN mismatch.
-- **`LDAP bind error for DN: …`** (with stack trace) — connection refused, DNS failure, TLS error.
+- **`LDAP bind failed: invalid credentials for DN: …`** — wrong password or DN mismatch. Counts as a failed login attempt toward the account lockout.
+- **`LDAP bind error for DN: …`** (with stack trace) — connection refused, DNS failure, TLS error. Treated as an unavailable directory: it never counts as a failed login attempt, so an outage cannot lock accounts out or trip the embedded LDAP server's per-source backoff.
 - **`LDAP bind skipped: stored externalId is not a valid DN: "…"`** — the user's `ldapExternalId` is stale (was synced before the DN-as-externalId fix).  A re-sync will correct it.
 - **`LDAP sync failed`** — the entire sync cycle failed (unreachable server, bad credentials, etc.).

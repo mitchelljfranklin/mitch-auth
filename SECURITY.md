@@ -73,7 +73,10 @@ passwords are stored.
 
 **Password lockout** - 10 failed password attempts within 10 minutes lock
 the account for 10 minutes. Failures are counted per account in the
-`password_failed_attempt` table and purged by the maintenance job. The
+`password_failed_attempt` table and purged by the maintenance job. Only
+attempts the directory or the local Argon2id check actually rejected are
+counted: an unreachable LDAP directory reports `unavailable` and leaves the
+account untouched, so infrastructure failures can never lock users out. The
 lockout response is timing-equalized with a wrong-password response, so
 it does not reveal whether an account exists. Passkey login and the
 Basic-auth ProxyAuth path keep their own throttles and are unaffected.

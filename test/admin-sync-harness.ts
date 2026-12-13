@@ -9,15 +9,29 @@ process.env.DB_NAME = 'postgres'
 process.env.STORAGE_KEY = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
 process.env.APP_URL = 'http://localhost:3000'
 process.env.LDAP_SYNC_ADMIN_GROUP_NAME = 'voidadmins'
+process.env.LDAP_SYNC_ENABLED = 'true'
+process.env.LDAP_SYNC_URL = 'ldap://127.0.0.1:1'
+process.env.LDAP_SYNC_BIND_DN = 'cn=sync,dc=voidauth,dc=test'
+process.env.LDAP_SYNC_BIND_PASSWORD = 'harness-sync-pass'
+process.env.LDAP_SYNC_BASE_DN = 'dc=voidauth,dc=test'
+process.env.LDAP_ENABLED = 'true'
+process.env.LDAP_PORT = '3891'
+process.env.LDAP_BIND_DN = 'cn=admin,dc=voidauth,dc=test'
+process.env.LDAP_BIND_PASSWORD = 'harness-bind-pass'
 
-const { assignAdminGroupToAdminLDAPUsers, syncSingleUser } = await import('../server/ldap/sync.ts')
-const { checkPasswordHash } = await import('../server/db/user.ts')
+const { assignAdminGroupToAdminLDAPUsers, syncSingleUser, verifyLDAPPassword } = await import('../server/ldap/sync.ts')
+const { checkPassword, checkPasswordHash } = await import('../server/db/user.ts')
+const { recordPasswordOutcome } = await import('../server/db/passwordAttempt.ts')
+const { startLDAPServer } = await import('../server/ldap/server.ts')
 const { argon2 } = await import('../server/util/argon2id.ts')
 const { db } = await import('../server/db/db.ts')
+const appConfig = (await import('../server/util/config.ts')).default
 
 const ZERO = '00000000-0000-0000-0000-000000000000'
 const ALICE_DN = 'uid=alice,ou=people,dc=voidauth,dc=test'
 const BOB_DN = 'uid=bob,ou=people,dc=voidauth,dc=test'
+const SERVICE_DN = 'cn=admin,dc=voidauth,dc=test'
+const SERVICE_PASSWORD = 'harness-bind-pass'
 
 let failures = 0
 function check(name: string, actual: unknown, expected: unknown) {
@@ -153,6 +167,61 @@ await db().table('user').insert({
   updatedAt: new Date(),
 })
 check('LDAP user local password is ignored', await checkPasswordHash(daveId, 'local-secret'), false)
+check('LDAP user behind an unreachable directory is unavailable', await checkPassword(daveId, 'local-secret'), 'unavailable')
+
+// ---- local passwords still classify as ok/invalid ----
+console.log('--- local password classification ---')
+const erinId = crypto.randomUUID()
+await db().table('user').insert({
+  id: erinId,
+  username: 'erin',
+  passwordHash: argon2.hash('local-secret'),
+  approved: true,
+  emailVerified: true,
+  mfaRequired: false,
+  skipPasskeyPrompt: false,
+  createdAt: new Date(),
+  updatedAt: new Date(),
+})
+check('correct local password verifies as ok', await checkPassword(erinId, 'local-secret'), 'ok')
+check('wrong local password verifies as invalid', await checkPassword(erinId, 'wrong-secret'), 'invalid')
+
+// ---- LDAP bind outcome classification (issue #49) ----
+console.log('--- LDAP bind outcome classification ---')
+check('unreachable directory is unavailable, not invalid', await verifyLDAPPassword(ALICE_DN, 'pw'), 'unavailable')
+check('empty password is invalid', await verifyLDAPPassword(ALICE_DN, ''), 'invalid')
+check('malformed stored DN is unavailable', await verifyLDAPPassword('not-a-dn', 'pw'), 'unavailable')
+
+const ldapServer = startLDAPServer()
+if (!ldapServer) throw new Error('LDAP server failed to start')
+if (!ldapServer.listening) {
+  await new Promise<void>((resolve, reject) => {
+    ldapServer.once('listening', resolve)
+    ldapServer.once('error', reject)
+  })
+}
+
+appConfig.LDAP_SYNC_URL = `ldap://127.0.0.1:${String(appConfig.LDAP_PORT)}`
+try {
+  check('directory rejection is invalid', await verifyLDAPPassword(SERVICE_DN, 'wrong-pass'), 'invalid')
+  check('directory acceptance is ok', await verifyLDAPPassword(SERVICE_DN, SERVICE_PASSWORD), 'ok')
+} finally {
+  appConfig.LDAP_SYNC_URL = 'ldap://127.0.0.1:1'
+  ldapServer.close()
+}
+
+// ---- outages never count toward the password lockout ----
+console.log('--- lockout records credential rejections only ---')
+async function failedAttempts(userId: string) {
+  const rows = await db().table('password_failed_attempt').where({ userId })
+  return rows.length
+}
+await recordPasswordOutcome(alice, 'unavailable')
+check('outage writes no failed attempt', await failedAttempts(alice), 0)
+await recordPasswordOutcome(alice, 'ok')
+check('success writes no failed attempt', await failedAttempts(alice), 0)
+await recordPasswordOutcome(alice, 'invalid')
+check('rejected credentials write a failed attempt', await failedAttempts(alice), 1)
 
 await db().destroy()
 console.log(failures === 0 ? 'ALL PASS' : `${String(failures)} FAILURES`)

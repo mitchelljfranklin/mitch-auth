@@ -7,7 +7,7 @@
  * Exports:
  *   syncLDAP()              — full user + group sync cycle
  *   verifyLDAPPassword()    — single-credential LDAP bind check,
- *                             used by checkPasswordHash() at login
+ *                             used by checkPassword() at login
  */
 import { Client, InvalidCredentialsError } from 'ldapts'
 import type { Entry } from 'ldapts'
@@ -124,18 +124,33 @@ function groupDNMatchesAdminGroup(dn: string, adminGroupName: string): boolean {
   }
 }
 
+/** Result of an LDAP bind: 'unavailable' means the directory could not be
+ * reached, so the failure is not a credential verdict. */
+export type LDAPBindResult = 'ok' | 'invalid' | 'unavailable'
+
 /**
  * Authenticate a user against the external LDAP directory by
  * attempting a simple bind with the given DN and password.
- * Called from checkPasswordHash() whenever the user has
+ * Called from checkPassword() whenever the user has
  * ldapSource = 'ldap' and a non-empty ldapExternalId.
  *
- * Returns true if the bind succeeds (credentials valid),
- * false otherwise (wrong password, connection error, etc.).
+ * Returns 'ok' if the bind succeeds (credentials valid), 'invalid' if the
+ * directory rejected the credentials, and 'unavailable' if the bind could not
+ * be attempted or failed for an infrastructure reason (disabled sync,
+ * connection or TLS error). Callers must not count 'unavailable' as a failed
+ * credential attempt.
  */
-export async function verifyLDAPPassword(userDN: string, password: string): Promise<boolean> {
-  if (!appConfig.LDAP_SYNC_ENABLED || !appConfig.LDAP_SYNC_URL || !password || !userDN) {
-    return false
+export async function verifyLDAPPassword(userDN: string, password: string): Promise<LDAPBindResult> {
+  if (!appConfig.LDAP_SYNC_ENABLED || !appConfig.LDAP_SYNC_URL) {
+    return 'unavailable'
+  }
+
+  if (!password) {
+    return 'invalid'
+  }
+
+  if (!userDN) {
+    return 'unavailable'
   }
 
   if (!userDN.includes('=')) {
@@ -143,7 +158,7 @@ export async function verifyLDAPPassword(userDN: string, password: string): Prom
       level: 'error',
       message: `LDAP bind skipped: stored externalId is not a valid DN: "${userDN}". Re-sync may be needed after code update.`,
     })
-    return false
+    return 'unavailable'
   }
 
   let client: Client | undefined
@@ -153,21 +168,22 @@ export async function verifyLDAPPassword(userDN: string, password: string): Prom
 
     await client.bind(userDN, password)
 
-    return true
+    return 'ok'
   } catch (e) {
     if (e instanceof InvalidCredentialsError) {
       logger({
         level: 'debug',
         message: `LDAP bind failed: invalid credentials for DN: ${userDN}`,
       })
-    } else {
-      logger({
-        level: 'error',
-        message: `LDAP bind error for DN: ${userDN}`,
-        errors: e instanceof Error ? [e] : [{ message: String(e) }],
-      })
+      return 'invalid'
     }
-    return false
+
+    logger({
+      level: 'error',
+      message: `LDAP bind error for DN: ${userDN}`,
+      errors: e instanceof Error ? [e] : [{ message: String(e) }],
+    })
+    return 'unavailable'
   } finally {
     if (client) {
       try {
