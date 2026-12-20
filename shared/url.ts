@@ -90,6 +90,41 @@ function cleanWildcardDomainInput(input: string) {
   return input
 }
 
+const ambiguousEncodedPathCharacters = /%(?:2f|25|3b|3f|23|5c)/i
+const ambiguousDecodedPathCharacters = /[;?#\\%]/
+
+function hasControlCharacter(value: string) {
+  for (const character of value) {
+    const code = character.charCodeAt(0)
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
+      return true
+    }
+  }
+  return false
+}
+
+function normalizePath(path: string) {
+  if (ambiguousEncodedPathCharacters.test(path)) {
+    throw new Error('Path contains ambiguous encoding')
+  }
+
+  let normalized: string
+  try {
+    normalized = decodeURIComponent(path)
+  } catch {
+    throw new Error('Path contains malformed or unsupported encoding')
+  }
+
+  if (ambiguousDecodedPathCharacters.test(normalized)) {
+    throw new Error('Path contains ambiguous characters')
+  }
+  if (hasControlCharacter(normalized)) {
+    throw new Error('Path contains control characters')
+  }
+
+  return normalized
+}
+
 export function urlFromWildcardDomain(input: string) {
   input = cleanWildcardDomainInput(input)
 
@@ -103,6 +138,9 @@ export function urlFromWildcardDomain(input: string) {
     url.pathname += '*'
   }
 
+  try {
+    url.pathname = normalizePath(url.pathname)
+  } catch { /* ignore */ }
   url.protocol = ''
   url.href = calcHref(url)
 
@@ -154,7 +192,11 @@ function pathSegmentAmbiguous(segment: string, segmentIndex: number, segments: s
 }
 
 // Only checks for issues that hasAmbiguousUrl cannot
-function hasAmbiguousRawUrl(rawUrl: string) {
+function hasAmbiguousRawUrl(rawUrl: unknown) {
+  if (typeof rawUrl !== 'string') {
+    return true
+  }
+
   if (rawUrl.includes('\\')) {
     return true
   }
@@ -179,7 +221,11 @@ function hasAmbiguousRawUrl(rawUrl: string) {
   return path.slice(0, pathEnd).split('/').some(pathSegmentAmbiguous)
 }
 
-export function hasAmbiguousUrl(rawUrl: string): boolean {
+export function hasAmbiguousUrl(rawUrl: unknown): boolean {
+  if (typeof rawUrl !== 'string') {
+    return true
+  }
+
   if (hasAmbiguousRawUrl(rawUrl)) {
     return true
   }
@@ -215,7 +261,9 @@ export function hrefIsWildcardMatch(pattern: string, candidate: string) {
 }
 
 export function domainIsWildcardMatch(pattern: string, candidate: string) {
-  if (hasAmbiguousUrl(candidate)) return false
+  if (hasAmbiguousUrl(candidate) || hasAmbiguousUrl(cleanWildcardDomainInput(pattern))) {
+    return false
+  }
 
   const patternUrl = urlFromWildcardDomain(pattern)
   if (!patternUrl) {
@@ -230,10 +278,19 @@ export function domainIsWildcardMatch(pattern: string, candidate: string) {
   const urlCandidate = URL.parse(candidate)
   if (!urlCandidate) return false
 
+  let patternPath: string
+  let candidatePath: string
+  try {
+    patternPath = normalizePath(patternUrl.pathname)
+    candidatePath = normalizePath(urlCandidate.pathname)
+  } catch {
+    return false
+  }
+
   return (
     matchComponent(patternUrl.hostname, urlCandidate.hostname, false)
     && matchComponent(patternUrl.port, urlCandidate.port)
-    && matchComponent(patternUrl.pathname, urlCandidate.pathname)
+    && matchComponent(patternPath, candidatePath)
   )
 }
 
@@ -274,6 +331,12 @@ export function wildcardDomain(input: string) {
 
   if (hasAmbiguousUrl(cleanWildcardDomainInput(input))) {
     throw new TypeError('Has ambiguous URL path.')
+  }
+
+  try {
+    uri.pathname = normalizePath(uri.pathname)
+  } catch {
+    throw new TypeError('Has unsupported path encoding.')
   }
 
   if (uri.search || uri.hash || uri.password || uri.username) {

@@ -36,7 +36,7 @@ router.use(async (req, _res, next) => {
 router.use(getUserBySession)
 
 // proxy cookie auth endpoints
-router.get('/authz/forward-auth', getUserByBasicAuth, async (req: Request, res) => {
+router.all('/authz/forward-auth', getUserByBasicAuth, async (req: Request, res) => {
   const proto = req.get('x-forwarded-proto')
   const host = req.get('x-forwarded-host')
   const path = req.get('x-forwarded-uri')
@@ -44,7 +44,7 @@ router.get('/authz/forward-auth', getUserByBasicAuth, async (req: Request, res) 
   await proxyAuth(rawUrl, 'forward-auth', req, res)
 })
 
-router.get('/authz/auth-request', getUserByBasicAuth, async (req: Request, res) => {
+router.all('/authz/auth-request', getUserByBasicAuth, async (req: Request, res) => {
   const headerUrl = req.get('x-original-url')
   await proxyAuth(headerUrl, 'auth-request', req, res)
 })
@@ -91,8 +91,9 @@ router.get('/proxyauth_cb',
       return
     }
 
-    const proxyAuthURL = proxyauth_url ? URL.parse(proxyauth_url) : null
-    if (!proxyauth_url
+    const proxyAuthURL = typeof proxyauth_url === 'string' ? URL.parse(proxyauth_url) : null
+    if (typeof proxyauth_url !== 'string'
+      || !proxyauth_url
       || !proxyAuthURL
       || !sessionDomainReaches(proxyAuthURL.hostname)
       || !(await getProxyAuthWithCache(proxyauth_url))) {

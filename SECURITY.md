@@ -118,6 +118,16 @@ HTTP‑only, Secure, and SameSite=Lax.
 - **Admin panel** access requires the `auth_admins` group membership or
   equivalent.
 
+### URL and input validation
+
+- Redirect URIs, post-logout URIs and ProxyAuth domains reject ambiguous
+  paths (encoded or double-encoded path separators, dot segments, control
+  characters, backslashes, and query/fragment delimiters inside paths).
+- URL matchers reject non-string HTTP inputs (for example repeated query
+  parameters delivered as arrays) instead of coercing them or throwing.
+- Admin-supplied client redirect URIs and ProxyAuth domains are validated
+  with the same rules on save.
+
 ### Encryption at rest
 
 - **`STORAGE_KEY`** — a 32‑character string used for database‑level

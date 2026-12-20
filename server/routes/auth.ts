@@ -29,9 +29,13 @@ authRouter.post('/send_verify_email',
       return
     }
 
-    // Do not send when the account is already verified, or an unexpired
-    // verification email was recently created; prevents mail-bombing via UUID reuse
-    if (user.emailVerified || await getEmailVerification(user.id)) {
+    if (user.emailVerified) {
+      res.status(400).send({ message: 'Email is already verified.' })
+      return
+    }
+
+    // Do not send when an unexpired verification email was recently created; prevents mail-bombing via UUID reuse
+    if (await getEmailVerification(user.id)) {
       res.send()
       return
     }
