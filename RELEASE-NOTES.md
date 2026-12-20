@@ -1,6 +1,6 @@
-# 🚀 Mitch-Auth v1.24.0 — Account Lockout, Session Sign-Out & LDAP Resilience
+# 🚀 Mitch-Auth v1.25.0 — URL Hardening, LDAP DoS Fixes & Non-Root Container
 
-> **TL;DR** — Failed passwords are now rate-limited per account: 10 failures in 10 minutes lock the account for 10 minutes. Changing a password no longer asks for the old one and signs out every session, and there is a **Sign Out All Sessions** button. Password-reset requests no longer reveal whether an account exists. LDAP directory outages are treated as outages, never as wrong passwords, so they can't lock anyone out. One new migration; no configuration changes.
+> **TL;DR** — Both critical CodeQL alerts are fixed: URL validators now reject non-string inputs (repeated query parameters delivered as arrays) instead of risking type confusion. ProxyAuth path matching rejects ambiguous/double-encoded paths, backslashes and control characters, and the embedded LDAP server rejects malformed BER integers. The container can now run as a non-root user via `user:`, and the theme works in older browsers without `light-dark()`. No migrations or configuration changes.
 
 ---
 
@@ -8,80 +8,77 @@
 
 | Area | Summary |
 |---|---|
-| 🔒 Login | 10 failed password attempts in 10 minutes lock the account for 10 minutes |
-| 🚪 Sessions | Password change ends every session; new "Sign Out All Sessions" action on the profile page |
-| 🕵️ Reset privacy | Reset requests return the same response for known and unknown accounts, with no "email sent" signal |
-| 🛡️ LDAP | Directory outages (`unavailable`) never count as failed attempts — login lockout and embedded-LDAP backoff stay clean |
-| 🔗 Matching | ProxyAuth and OIDC redirect matching work on the raw URL with a full-URL ambiguity check |
-| 🧰 Admin | New OIDC apps get a generated client ID; redirect URIs line-wrap; list layout fix |
-| 📦 Upgrade | One migration (`password_failed_attempt`); no configuration changes |
+| 🛡️ Security | Fixed two critical `js/type-confusion-through-parameter-tampering` alerts in `shared/url.ts`; non-string URL inputs are rejected (fork hardening H20) |
+| 🔗 ProxyAuth | Path normalization rejects ambiguous encodings, backslashes, control characters and query/fragment delimiters; forward-auth accepts all HTTP methods |
+| 🐘 LDAP | Embedded LDAP server rejects malformed BER integers (empty, negative, oversized, overflow) and message ID 0 |
+| 🎨 Theme | Explicit light/dark theme styles instead of `light-dark()` for older browsers |
+| 📦 Container | Runs as any UID/GID with `docker --user` / compose `user:`; `config` and `db` directories are writable in the image |
+| ✉️ Email | `send_verify_email` returns `400` when the address is already verified |
+| 🌍 i18n | French, Italian, Dutch, Brazilian Portuguese and Russian translation updates |
+| 🛠 CI / Tooling | CodeQL `init`/`analyze` at v4.39.6; new `test:url` harness; `SECURITY.md` URL validation model |
+| 📦 Upgrade | No migrations or configuration changes |
 
 ---
 
 ## ✨ Highlights
 
-### 🔒 Password attempt lockout
+### 🛡️ Critical CodeQL alerts fixed (type confusion)
 
-A new per-account counter backs login throttling:
+CodeQL flagged `shared/url.ts` (`hasAmbiguousRawUrl`) because the `proxyauth_url` query parameter could reach string methods as an array (repeated query parameter).
 
-- 10 failed password attempts within 10 minutes lock the account for 10 minutes.
-- Failures live in the new `password_failed_attempt` table and are purged by the maintenance job.
-- Locked responses are timing-equalized with wrong-password responses, so the lockout does not reveal whether an account exists (fork hardening H17).
-- Only attempts that were actually **rejected** are counted: an unreachable LDAP directory reports `unavailable` and leaves the account untouched (fork hardening H19).
-- Passkey login and the HTTP Basic auth used by ProxyAuth keep their own throttles.
+Now:
+- `hasAmbiguousUrl` / `hasAmbiguousRawUrl` accept `unknown` and treat any non-string input (arrays, undefined, numbers) as ambiguous, so callers reject it.
+- `proxyAuth()` and `/api/proxyauth_cb` reject non-string URLs explicitly before use.
+- Registered as fork divergence **H20** (`FORK.md`, enforced by `fork:check`) and covered by the new `test:url` harness.
+- Re-analysis on `mitch-auth`: **0 results**, both alerts closed as **fixed**.
 
-### 🚪 Session-ending password changes
+### 🔗 ProxyAuth URL path hardening
 
-- Changing (or setting) a password no longer asks for the current password.
-- Every session on the account, including the current one, is ended after the change; the UI asks for confirmation and returns to the login page.
-- The profile page has a new **Sign Out All Sessions** button for the same effect without touching the password.
-- LDAP-managed accounts are unchanged: the password form is replaced with "Your password is managed by your LDAP directory" and the API still returns `403`.
+- Pattern and candidate paths are normalized before matching: ambiguous percent-encoding (`%2f`, `%25`, `%3b`, `%3f`, `%23`, `%5c`), double-encoding, malformed encoding, backslashes, control characters and query/fragment delimiters inside paths are rejected.
+- Normal percent-encoded characters (e.g. `%61`) still match, and encoded path characters previously rejected are allowed when unambiguous.
+- `/api/authz/forward-auth` and `/api/authz/auth-request` accept all HTTP methods (previously `GET` only), matching reverse proxies that issue other methods.
+- Wildcard domain patterns are validated for ambiguity too, not just the candidate URL.
 
-### 🕵️ Password reset privacy
+### 🐘 Embedded LDAP server DoS hardening
 
-- `send_password_reset` returns the same empty `200` for existing and unknown accounts.
-- The Forgot Password page always shows one neutral confirmation and no longer reports whether the email was sent.
-- A completed reset ends all sessions for the account.
-- Reset requests for LDAP-managed accounts are acknowledged without creating a link or sending mail, since their password lives in the directory (fork hardening H18).
+- BER integer decoding rejects empty values, negative integers (high bit set) and oversized/overflowing values; encoding rejects negative or non-safe integers.
+- LDAP messages with message ID `0` are rejected.
+- Fork seams for the bind-failure backoff and connection limits remain intact (H2).
 
-### 🛡️ LDAP resilience
+### 📦 Non-root container support
 
-LDAP bind outcomes are now tri-state (`ok` / `invalid` / `unavailable`) instead of a boolean:
+- The image creates writable `/app/config` and `/app/db` directories so the server can run as any user, e.g.:
+  ```yaml
+  voidauth:
+    image: ghcr.io/mitchelljfranklin/mitch-auth:1.25.0
+    user: 1000:1000
+  ```
+- `Dockerfile.fork` mirrors upstream's change; the Getting Started docs include the fork image in the new tip.
 
-- `invalid` (the directory rejected the credentials) counts toward the login lockout and the embedded LDAP server's per-source backoff.
-- `unavailable` (connection/TLS error, disabled sync, malformed stored DN) counts toward neither, so an LDAP outage can no longer lock a working account out for 10 minutes after the directory recovers.
-- Covered by `test:ldap-sync`, including real binds against the embedded LDAP server, and registered as fork divergence **H19** so upstream merges cannot silently regress it.
+### 🎨 Theme compatibility & other changes
 
-### 🔗 URL matching hardening
-
-ProxyAuth and OIDC redirect matching now validate the raw URL string with a full-URL ambiguity check before parsing. Wildcard redirect/post-logout matches therefore reject ambiguous or double-encoded path segments in the same way as exact matches.
-
-### 🧰 Admin, UI & CI
-
-- Creating an OIDC app generates a random client ID.
-- Long redirect URIs wrap instead of stretching the dialog.
-- Admin list styling fix (no more empty placeholder rows).
-- Declared Docker-label clients refresh on a one-minute poll.
-- CodeQL `init`/`analyze` at v4.39.4, kept in lock-step by `fork:check`.
+- `theme-styles.scss` compiles explicit light and dark palettes keyed to `html.light` / `html.dark` (plus `prefers-color-scheme` fallback) instead of relying on CSS `light-dark()`, restoring colors in older browsers.
+- Primary/contrast color extraction in `generateTheme()` updated for the new compiled CSS.
+- `send_verify_email` now returns `400 Email is already verified.` for verified accounts; the fork's active-verification gate (H6) still prevents re-sending.
+- Upstream removed the blanket `https:` origin allowance from its inline `clientBasedCORS`; the fork keeps its stricter `corsForClient` seam (H11).
+- Translation updates for fr-FR, it-IT, nl-NL, pt-BR and ru-RU.
 
 ---
 
 ## 📦 Upgrade
 
-- Image: `ghcr.io/mitchelljfranklin/mitch-auth:1.24.0` — multi-arch `linux/amd64` + `linux/arm64`
-- **One migration** (`20261205123332_password_failed_attempts`) runs automatically at startup.
-- No configuration changes are required.
+- Image: `ghcr.io/mitchelljfranklin/mitch-auth:1.25.0` — multi-arch `linux/amd64` + `linux/arm64`
+- **No database migrations or configuration changes.**
 - Behaviour changes to expect:
-  - A user who fails 10 passwords within 10 minutes is locked for 10 minutes, including with the correct password.
-  - Changing a password no longer requires the current one and signs the user out of every device.
-  - The Forgot Password page no longer says whether an email was sent; point users at an admin if mail does not arrive.
-- LDAP-managed users: no action needed. Outages no longer affect their lockout state.
+  - ProxyAuth domain patterns or client redirect URIs that contain ambiguous encodings (for example `%2f` inside a path) are now rejected; normal encoded characters still work.
+  - `POST /api/auth/send_verify_email` returns `400` when the email is already verified.
+  - Non-root deployments can use `user: 1000:1000` with writable mounted `config`/`db` directories.
 
 ---
 
 ## ✅ Verification
 
-`tsc` / `eslint` clean; `dpdm` circular check and esbuild bundle pass; `fork:check` (27 seams + 36 divergences); production Angular AOT build; `test:integration` (`ldap-guard`, `totp`, `ldap-sync`) all pass, including the new tri-state bind classification and lockout-recording assertions; runtime smoke test with the embedded LDAP server; fork CI and CodeQL green.
+`tsc` / `eslint` clean; `dpdm` circular check and esbuild bundle pass; `fork:check` (27 seams + 39 divergences); production Angular AOT build; `test:integration` (`ldap-guard`, `totp`, `ldap-sync`, `url`) all pass; runtime smoke test with the embedded LDAP server (18/18); CodeQL re-analysis 0 results with both alerts fixed; fork CI and CodeQL green.
 
 ---
 
