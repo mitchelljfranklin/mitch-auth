@@ -10,8 +10,8 @@ import { convertUrlToDomain, hasAmbiguousUrl } from '@shared/url'
 
 // proxy auth common
 export async function proxyAuth(rawUrl: string | null | undefined, method: 'forward-auth' | 'auth-request', req: Request, res: Response) {
-  const url = rawUrl ? URL.parse(rawUrl) : null
-  if (!rawUrl || !url) {
+  const url = typeof rawUrl === 'string' ? URL.parse(rawUrl) : null
+  if (!rawUrl || typeof rawUrl !== 'string' || !url) {
     if (method === 'forward-auth') {
       logger({
         level: 'error',

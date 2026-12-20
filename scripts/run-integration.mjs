@@ -24,7 +24,7 @@ function quiet(command, args) {
   }
 }
 
-const harnesses = ['test:ldap-guard', 'test:totp', 'test:ldap-sync']
+const harnesses = ['test:ldap-guard', 'test:totp', 'test:ldap-sync', 'test:url']
 
 let failed = false
 

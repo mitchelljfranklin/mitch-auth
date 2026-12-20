@@ -26,6 +26,16 @@ This fork tracks [voidauth/voidauth](https://github.com/voidauth/voidauth).
 
 ## Fork changes
 
+### [Unreleased]
+
+#### Security
+
+- **CodeQL: type confusion in URL helpers** - `hasAmbiguousUrl`/`hasAmbiguousRawUrl` now reject non-string input (arrays from repeated query parameters or headers) and treat it as ambiguous; `proxyAuth` and the ProxyAuth callback reject non-string URLs explicitly instead of letting a value reach string methods. `npm run test:url` covers the guards and the merged path-normalization rules. Fork divergence H20, enforced by `fork:check`.
+
+#### Upstream sync
+
+- **2026-12-21 sync (29 commits)**: **ProxyAuth URLs** - path normalization rejects ambiguous percent-encoding, backslashes, control characters and query/fragment characters inside paths; encoded path characters widened to normal unreserved/encoded text; forward-auth and auth-request endpoints accept all HTTP methods. **Embedded LDAP DoS hardening** - BER integer parsing rejects empty, oversized, negative and overflowed integers; LDAP message ID 0 is rejected. **Email verification** - `send_verify_email` returns 400 when the account is already verified (fork keeps the active-verification gate, H6). **OIDC CORS** - upstream dropped the blanket `https:` origin allowance from its inline `clientBasedCORS`; fork keeps its stricter `corsForClient` seam (H11). **Container** - `Dockerfile` creates writable `config`/`db` directories so the container can run as `--user`; mirrored into `Dockerfile.fork`, docs tip adapted. **Theme** - explicit light/dark compile instead of `light-dark()` for older browsers, color extraction regex updated. **Misc** - fr-FR/it-IT/nl-NL/pt-BR/ru-RU translations, CodeQL v4.39.6. No migrations
+
 ### [1.24.0] - 2026-12-14
 
 #### Security

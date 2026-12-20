@@ -16,6 +16,7 @@
     "fork:check": "node scripts/fork-check.mjs",
     "i18n:normalize": "node scripts/normalize-i18n.mjs",
     "test:totp": "tsx test/totp-harness.ts",
+    "test:url": "tsx test/url-harness.ts",
     "test:ldap-sync": "tsx test/admin-sync-harness.ts",
     "seams:apply": "node scripts/apply-seams.mjs",
     "base:set": "node scripts/set-base.mjs",

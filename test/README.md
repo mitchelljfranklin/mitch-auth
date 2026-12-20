@@ -19,6 +19,7 @@ From the repo root (both scripts create and clean up their own fixtures):
 ```bash
 npm run test:totp        # TOTP enrollment/replay semantics (server/db/totp.ts)
 npm run test:ldap-sync   # LDAP sync admin-group provenance + diagnostics (server/ldap/sync.ts)
+npm run test:url         # URL ambiguity, wildcard matching and non-string input guards (shared/url.ts)
 ```
 
 Each script exits 0 only when all assertions pass. Tear the database down when done:
@@ -42,6 +43,12 @@ docker rm -f voidauth-test-db
   `unavailable`), with a real bind against the embedded LDAP server for the
   credential cases and an unreachable URL for the outage case; only rejected
   credentials write a `password_failed_attempt` row (issue #49).
+- **url-harness**: `hasAmbiguousUrl`/`hasAmbiguousRawUrl` reject non-string input
+  (arrays, undefined, numbers) and detect backslashes, encoded/double-encoded
+  slashes, percent-encoded authorities, dot segments and semicolons; wildcard
+  domain/href matching handles path normalization and rejects ambiguous encoded
+  paths; domain and redirect validators reject malformed, control-character and
+  ambiguous input.
 
 These import real server modules (database layer, crypto, LDAP sync logic), so they
 catch wiring and SQL regressions that type checking cannot.

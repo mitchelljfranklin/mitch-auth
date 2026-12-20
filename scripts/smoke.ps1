@@ -1,5 +1,5 @@
 # Runtime smoke test for a built mitch-auth image.
-# Usage: .\scripts\smoke.ps1 [-Image mitch-auth:local] [-Port 3002] [-Ldap]
+# Usage: .\scripts\smoke.ps1 [-Image mitch-auth:local] [-Port 3002] [-Ldap] [-LdapPort 3890]
 # Boots a throwaway Postgres + app container pair on a docker network, asserts
 # the fork's security-relevant runtime behavior, then cleans up.
 # -Ldap additionally boots the embedded LDAP server and asserts it listens.
@@ -7,7 +7,8 @@
 param(
   [string]$Image = 'mitch-auth:local',
   [int]$Port = 3002,
-  [switch]$Ldap
+  [switch]$Ldap,
+  [int]$LdapPort = 3890
 )
 
 $ErrorActionPreference = 'Stop'
@@ -35,7 +36,7 @@ try {
   $ldapPortArgs = @()
   if ($Ldap) {
     $ldapEnv = @('-e', 'LDAP_ENABLED=true', '-e', 'LDAP_BIND_PASSWORD=smokepass')
-    $ldapPortArgs = @('-p', '3890:3890')
+    $ldapPortArgs = @('-p', "${LdapPort}:3890")
   }
   docker run -d --name $app --network $net -p "${Port}:3000" @ldapPortArgs `
     -e APP_URL="http://localhost:${Port}" `

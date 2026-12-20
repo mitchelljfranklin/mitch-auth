@@ -38,6 +38,7 @@ gh repo set-default mitchelljfranklin/mitch-auth   # with two remotes gh otherwi
 | H17 | `server/routes/interaction.ts` | Password lockout fast-path runs `timingEqualizedReject(password)` before the 401, so a locked account answers with the same latency as a wrong password (upstream returns immediately) | `npm run fork:check` |
 | H18 | `server/routes/public.ts` | `send_password_reset` returns 200 without creating a token or sending mail for `ldapSource` users (their password lives in the directory) | `npm run fork:check` |
 | H19 | `server/ldap/sync.ts`, `server/db/user.ts`, `server/db/passwordAttempt.ts`, `server/routes/interaction.ts`, `server/ldap/server.ts` | LDAP bind outcomes are tri-state (`ok`/`invalid`/`unavailable`, upstream returns a boolean). Only `invalid` is recorded as a password failure for the login lockout and as a bind failure for the embedded LDAP backoff, so a directory outage can never lock users out or trip per-source backoff | `npm run fork:check` + `npm run test:ldap-sync` |
+| H20 | `shared/url.ts`, `server/util/proxyAuth.ts`, `server/routes/api.ts` | URL validators reject non-string input (arrays from repeated HTTP parameters/headers) with explicit `typeof` guards instead of risking type confusion; `hasAmbiguousUrl` accepts `unknown` and treats non-strings as ambiguous | `npm run fork:check` + `npm run test:url` |
 
 ## Fork feature divergences
 
