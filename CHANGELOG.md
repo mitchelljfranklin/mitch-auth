@@ -6,6 +6,7 @@ This fork tracks [voidauth/voidauth](https://github.com/voidauth/voidauth).
 
 | Upstream base | Merged on |
 |---|---|
+| `a1c3599` | 2026-12-21 |
 | `d84a2ec` | 2026-12-14 |
 | `dbf6b35` | 2026-11-26 |
 | `9506094` | 2026-11-18 |
