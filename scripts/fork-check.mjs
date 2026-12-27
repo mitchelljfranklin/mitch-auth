@@ -53,6 +53,8 @@ const checks = [
   ['server/db/user.ts', /export type PasswordVerification = 'ok' \| 'invalid' \| 'unavailable'/, 'H19 password verification tri-state'],
   ['server/db/passwordAttempt.ts', /if \(verification === 'invalid'\)/, 'H19 only rejected credentials are recorded'],
   ['server/routes/interaction.ts', /recordPasswordOutcome\(user\.id, passwordResult\)/, 'H19 outages never count as password failures'],
+  ['server/ldap/server.ts', /recordPasswordOutcome\(user\.id, passwordResult\)/, 'H19 embedded ldap never counts outages as password failures'],
+  ['server/util/userMiddleware.ts', /recordPasswordOutcome\(user\.id, passwordResult\)/, 'H19 basic auth never counts outages as password failures'],
   ['server/ldap/server.ts', /if \(passwordResult !== 'unavailable'\) \{/, 'H19 embedded ldap ignores outage failures'],
   ['shared/url.ts', /typeof rawUrl !== 'string'/, 'H20 ambiguous URL rejects non-string input'],
   ['server/util/proxyAuth.ts', /typeof rawUrl !== 'string'/, 'H20 proxyAuth rejects non-string URL'],

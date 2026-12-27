@@ -27,6 +27,16 @@ This fork tracks [voidauth/voidauth](https://github.com/voidauth/voidauth).
 
 ## Fork changes
 
+### [Unreleased]
+
+#### Security
+
+- **Lockout on every password route** (upstream, adapted to fork H19) - the password lockout now also applies to Basic-auth ProxyAuth requests and user binds on the embedded LDAP server. The fork keeps tri-state bind outcomes for those paths: LDAP directory outages (`unavailable`) still never write a `password_failed_attempt` row and never penalise the source backoff.
+
+#### Upstream sync
+
+- **2026-12-27 sync (11 commits)**: **OIDC rate limiting & URL cap** - all OIDC routes now use the sensitive rate limiter and reject request URLs longer than 2 KB (HTTP 414); healthcheck is GET only; server helpers reorganised. **Account eligibility** - grants and token issuance re-check approved/expired/verified-email/MFA state and required authentication factors on every grant load, token claim (`authorizationCode`, `refreshToken`, `deviceCode`, `session` AMR) and device flow; forced sign-out deletes account-scoped OIDC payloads. **ProxyAuth** - `auth-request` rejects requests where the `X-Original-Url` hostname does not match the `Host` header (nginx bypass fix); `proxyAuth` now expects pre-validated URLs (api routes validate and return 400 first); NGINX example docs updated for request ports. **Lockout everywhere** - password failures are recorded for Basic auth and embedded LDAP binds (fork adaptation H19). **Docs** - `SESSION_DOMAIN` moved up and clarified in Configuration; `actions/upload-pages-artifact` v5.0.1; CodeQL v4.39.7 (`init` and `analyze` aligned). No migrations
+
 ### [1.25.0] - 2026-12-21
 
 #### Security

@@ -78,8 +78,9 @@ attempts the directory or the local Argon2id check actually rejected are
 counted: an unreachable LDAP directory reports `unavailable` and leaves the
 account untouched, so infrastructure failures can never lock users out. The
 lockout response is timing-equalized with a wrong-password response, so
-it does not reveal whether an account exists. Passkey login and the
-Basic-auth ProxyAuth path keep their own throttles and are unaffected.
+it does not reveal whether an account exists. The same lockout applies to
+password checks on the Basic-auth ProxyAuth endpoints and on user binds to
+the embedded LDAP server; passkey login is unaffected.
 
 **Password changes** require an authenticated session but not the current
 password (upstream behavior), and end every session the account holds
@@ -109,9 +110,15 @@ HTTP‑only, Secure, and SameSite=Lax.
 ### Authorization
 
 - **OIDC clients** can be restricted to specific user groups. Users not
-  in the permitted groups cannot authenticate to those clients.
+  in the permitted groups cannot authenticate to those clients. Account
+  eligibility (approved, not expired, verified email, required MFA and
+  fresh authentication factors) is re-checked whenever grants are loaded
+  or token claims are added, not only at login. Force-ending sessions also
+  deletes account-scoped OIDC payloads (authorization codes, refresh
+  tokens, device codes).
 - **ProxyAuth** enforces domain‑level and group‑based access control at
-  the reverse‑proxy boundary.
+  the reverse‑proxy boundary. `auth-request` also rejects requests whose
+  `X-Original-Url` hostname does not match the `Host` header.
 - **LDAP server** bind operations enforce user lookup and password
   verification. Search and compare operations verify authentication
   before returning results.
@@ -158,6 +165,8 @@ In‑memory rate limiting is applied to:
 - Login endpoint
 - API endpoints
 - Password reset
+- All OIDC routes (sensitive limiter); OIDC request URLs longer than 2 KB
+  are rejected with HTTP 414
 
 The limiter is per‑process and correct for single‑container Docker
 Compose deployment.
