@@ -28,7 +28,7 @@ This fork tracks [voidauth/voidauth](https://github.com/voidauth/voidauth).
 
 ## Fork changes
 
-### [Unreleased]
+### [1.26.0] - 2026-12-27
 
 #### Security
 
