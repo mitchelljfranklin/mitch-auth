@@ -66,6 +66,7 @@ gh repo set-default mitchelljfranklin/mitch-auth   # with two remotes gh otherwi
 
 | Upstream base | Merged on | Notes |
 |---|---|---|
+| `899dd95` | 2026-12-27 | account eligibility re-checks, OIDC rate limiting + URL cap, ProxyAuth host match, lockout on all password routes, CodeQL v4.39.7 |
 | `a1c3599` | 2026-12-21 | ProxyAuth path normalization, LDAP BER DoS hardening, theme light/dark fix, non-root container, CodeQL v4.39.6 |
 | `d84a2ec` | 2026-12-14 | password attempt lockout, password change ends sessions, reset enumeration fix, raw-URL matching |
 | `dbf6b35` | 2026-11-26 |  |
