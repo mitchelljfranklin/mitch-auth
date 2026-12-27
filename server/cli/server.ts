@@ -38,6 +38,102 @@ const FE_ROOT = path.join(PROCESS_ROOT, '../frontend/dist/browser')
 // fork-seam: import index-html
 import { assetNotFoundGuard, escapeHtmlAttr, escapeHtmlText, extractAngularScriptSrc } from './index-html.ts'
 
+function proxyTrust(ip?: string) {
+  if (ip == null) {
+    return true
+  }
+
+  const val = appConfig.TRUSTED_PROXIES
+  if (typeof val === 'boolean') {
+    const b = val
+    return b
+  }
+
+  const trust = proxyAddr.compile(val.split(',').map(v => v.trim())) as (addr: string) => boolean
+  const trusted = trust(ip)
+  return trusted
+}
+
+function setAsyncLocalStorage(req: Request, res: Response, next: NextFunction) {
+  als.run({}, () => {
+    logger({
+      level: 'debug',
+      message: 'API Request Started',
+      request: {
+        ip: req.ip,
+        method: req.method,
+        // show only original path without query to avoid logging sensitive info
+        path: req.baseUrl + req.path,
+        // http headers were trusted
+        trusted: !!req.trusted,
+      },
+    })
+    res.on('finish', async () => {
+      try {
+        // finalize the log with the res details
+        logger({
+          level: 'debug',
+          message: 'API Response Sent',
+          response: {
+            statusCode: res.statusCode,
+            location: res.getHeader('Location') ? String(res.getHeader('Location')) : undefined,
+          },
+        })
+
+        // commit or rollback transaction based on res statusCode
+        if (res.statusCode >= 500 && res.statusCode < 600) {
+          await rollback()
+        } else {
+          await commit()
+        }
+      } catch (error) {
+        logger({
+          level: 'error',
+          message: 'Error occurred during transaction commit/rollback',
+          errors: error instanceof Error ? [error] : [{ message: String(error) }],
+        })
+      } finally {
+        purgeAsyncLog()
+      }
+    })
+    next()
+  })
+}
+
+function setCrossOriginResourcePolicy(_req: Request, res: Response, next: NextFunction) {
+  // Allow external apps to embed profile images and logos without being blocked by Helmet's default same-origin policy.
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
+  next()
+}
+
+function noCache(_req: Request, res: Response, next: NextFunction) {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate')
+  res.setHeader('Pragma', 'no-cache')
+  res.setHeader('Expires', '0')
+  res.setHeader('Surrogate-Control', 'no-store')
+
+  next()
+}
+
+// Check inconsistencies that cause node-oidc-provider to throw errors
+// And provide more clear errors instead
+function checkAPPUrl(req: Request, _res: Response, next: NextFunction) {
+  // If base hostname does not match, OIDC authorization endpoint will fail to set cookie that can persist
+  // Do not throw a hard error here, hostname might be getting mangled on the way in but still correct in browser
+  if (!sessionDomainReaches(req.hostname)) {
+    const message = 'Invalid request hostname \'' + req.hostname + '\', '
+      + 'Session Domain is \'' + String(getSessionDomain()) + '\'. '
+      + 'If \'' + req.hostname + '\' does not match what is displayed in the browser URL bar '
+      + 'this may indicate a reverse-proxy misconfiguration.'
+    logger({
+      level: 'debug',
+      message: message,
+    })
+  }
+
+  next()
+}
+
 export async function serve() {
   // Do not wait for theme to generate before starting
   void generateTheme()
@@ -46,22 +142,6 @@ export async function serve() {
   }
 
   const app = express()
-
-  function proxyTrust(ip?: string) {
-    if (ip == null) {
-      return true
-    }
-
-    const val = appConfig.TRUSTED_PROXIES
-    if (typeof val === 'boolean') {
-      const b = val
-      return b
-    }
-
-    const trust = proxyAddr.compile(val.split(',').map(v => v.trim())) as (addr: string) => boolean
-    const trusted = trust(ip)
-    return trusted
-  }
 
   app.set('trust proxy', proxyTrust)
   provider().proxy = true
@@ -73,6 +153,9 @@ export async function serve() {
   })
 
   const angularScriptSrc = extractAngularScriptSrc(fs.readFileSync(path.join(FE_ROOT, './index.html'), 'utf8'))
+
+  // apply rate limiter to all requests
+  app.use(standardRateLimit)
 
   app.use(helmet({
     crossOriginOpenerPolicy: false,
@@ -92,114 +175,50 @@ export async function serve() {
     },
   }))
 
-  // apply rate limiter to all requests
-  app.use(standardRateLimit)
+  app.get(`/healthcheck`, noCache, (_req, res) => {
+    res.status(200).send()
+    return
+  })
+
+  app.use(`${basePath()}/oidc`,
+    sensitiveRateLimit, // all oidc requests get the sensitive limit
+    noCache,
+    checkAPPUrl,
+    // Reject oversized URLs
+    (req: Request, res: Response, next: NextFunction) => {
+      if (req.originalUrl.length > (2 * 1024)) {
+        logger({
+          level: 'debug',
+          message: `OIDC request rejected: URL too long (${String(req.originalUrl.length)} bytes).`,
+          request: { ip: req.ip, method: req.method, path: req.baseUrl + req.path, trusted: !!req.trusted },
+        })
+        res.status(414).send({ message: 'URL too long.' })
+        return
+      }
+      next()
+    },
+    setAsyncLocalStorage,
+    async (req, res, next) => {
+      try {
+        const user = await getUserSessionInteraction(req, res)
+
+        if (user) {
+          req.user = user
+        }
+      } catch (_e) {
+        // do nothing
+      }
+      next()
+    },
+    async (req, res) => {
+      await (provider()).callback()(req, res)
+    })
 
   // use sensitiveRateLimit on all post-put-patch-delete requests
   app.post(new RegExp(`(.*)`), sensitiveRateLimit)
   app.put(new RegExp(`(.*)`), sensitiveRateLimit)
   app.patch(new RegExp(`(.*)`), sensitiveRateLimit)
   app.delete(new RegExp(`(.*)`), sensitiveRateLimit)
-
-  function noCache(_req: Request, res: Response, next: NextFunction) {
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate')
-    res.setHeader('Pragma', 'no-cache')
-    res.setHeader('Expires', '0')
-    res.setHeader('Surrogate-Control', 'no-store')
-
-    next()
-  }
-
-  function setCrossOriginResourcePolicy(_req: Request, res: Response, next: NextFunction) {
-    // Allow external apps to embed profile images and logos without being blocked by Helmet's default same-origin policy.
-    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
-    next()
-  }
-
-  app.use(`/healthcheck`, noCache, (_req, res) => {
-    res.status(200).send()
-    return
-  })
-
-  // Check inconsistencies that cause node-oidc-provider to throw errors
-  // And provide more clear errors instead
-  function checkAPPUrl(req: Request, _res: Response, next: NextFunction) {
-    // If base hostname does not match, OIDC authorization endpoint will fail to set cookie that can persist
-    // Do not throw a hard error here, hostname might be getting mangled on the way in but still correct in browser
-    if (!sessionDomainReaches(req.hostname)) {
-      const message = 'Invalid request hostname \'' + req.hostname + '\', '
-        + 'Session Domain is \'' + String(getSessionDomain()) + '\'. '
-        + 'If \'' + req.hostname + '\' does not match what is displayed in the browser URL bar '
-        + 'this may indicate a reverse-proxy misconfiguration.'
-      logger({
-        level: 'debug',
-        message: message,
-      })
-    }
-
-    next()
-  }
-
-  function setAsyncLocalStorage(req: Request, res: Response, next: NextFunction) {
-    als.run({}, () => {
-      logger({
-        level: 'debug',
-        message: 'API Request Started',
-        request: {
-          ip: req.ip,
-          method: req.method,
-          // show only original path without query to avoid logging sensitive info
-          path: req.baseUrl + req.path,
-          // http headers were trusted
-          trusted: !!req.trusted,
-        },
-      })
-      res.on('finish', async () => {
-        try {
-          // finalize the log with the res details
-          logger({
-            level: 'debug',
-            message: 'API Response Sent',
-            response: {
-              statusCode: res.statusCode,
-              location: res.getHeader('Location') ? String(res.getHeader('Location')) : undefined,
-            },
-          })
-
-          // commit or rollback transaction based on res statusCode
-          if (res.statusCode >= 500 && res.statusCode < 600) {
-            await rollback()
-          } else {
-            await commit()
-          }
-        } catch (error) {
-          logger({
-            level: 'error',
-            message: 'Error occurred during transaction commit/rollback',
-            errors: error instanceof Error ? [error] : [{ message: String(error) }],
-          })
-        } finally {
-          purgeAsyncLog()
-        }
-      })
-      next()
-    })
-  }
-
-  app.use(`${basePath()}/oidc`, noCache, checkAPPUrl, setAsyncLocalStorage, async (req, res, next) => {
-    try {
-      const user = await getUserSessionInteraction(req, res)
-
-      if (user) {
-        req.user = user
-      }
-    } catch (_e) {
-      // do nothing
-    }
-    next()
-  }, async (req, res) => {
-    await (provider()).callback()(req, res)
-  })
 
   app.use(express.json({ limit: '1Mb' }))
 

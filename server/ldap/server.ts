@@ -4,6 +4,7 @@ import tls from 'node:tls'
 import appConfig from '../util/config'
 import { logger, purgeAsyncLog } from '../util/logger'
 import { checkPassword } from '../db/user'
+import { getPasswordLockoutUntil, recordPasswordOutcome } from '../db/passwordAttempt'
 import { userCanLogin } from '../util/auth'
 import {
   dnEqual,
@@ -269,8 +270,24 @@ async function handleBind(connection: LDAPConnection, messageId: number, op: BER
 
     // not using defined bind dn, check if it is a user
     const user = await getLDAPUserIdByDN(dn)
-    const passwordResult = user && password ? await checkPassword(user.id, password) : 'invalid'
-    if (!user || passwordResult !== 'ok') {
+    if (!user || !password) {
+      logger({ level: 'debug', message: 'LDAP bind request with invalid user credentials' })
+      // fork-seam: count unknown-user or empty-password binds toward the source backoff
+      recordBindFailure(connection.socket)
+      connection.socket.write(ldapResult(messageId, 0x61, RESULT_INVALID_CREDENTIALS))
+      return
+    }
+
+    // deny binds while the account is locked out from repeated password failures
+    if (await getPasswordLockoutUntil(user.id)) {
+      logger({ level: 'debug', message: 'LDAP bind request denied due to active password lockout' })
+      connection.socket.write(ldapResult(messageId, 0x61, RESULT_INVALID_CREDENTIALS))
+      return
+    }
+
+    const passwordResult = await checkPassword(user.id, password)
+    if (passwordResult !== 'ok') {
+      await recordPasswordOutcome(user.id, passwordResult)
       logger({ level: 'debug', message: 'LDAP bind request with invalid user credentials' })
       // fork-seam: record failed user bind
       // fork-seam: an unreachable directory is not a credential failure
