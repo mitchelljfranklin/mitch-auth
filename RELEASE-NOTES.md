@@ -1,6 +1,6 @@
-# 🚀 Mitch-Auth v1.25.0 — URL Hardening, LDAP DoS Fixes & Non-Root Container
+# 🚀 Mitch-Auth v1.26.0 — Eligibility Re-checks, OIDC Rate Limiting & ProxyAuth Host Check
 
-> **TL;DR** — Both critical CodeQL alerts are fixed: URL validators now reject non-string inputs (repeated query parameters delivered as arrays) instead of risking type confusion. ProxyAuth path matching rejects ambiguous/double-encoded paths, backslashes and control characters, and the embedded LDAP server rejects malformed BER integers. The container can now run as a non-root user via `user:`, and the theme works in older browsers without `light-dark()`. No migrations or configuration changes.
+> **TL;DR** — OIDC grants and tokens now re-verify account eligibility (approval, expiry, email verification, required MFA factors and groups) on every grant load and token claim instead of trusting the login-time decision. All OIDC routes get the sensitive rate limiter and reject URLs over 2 KB. ProxyAuth `auth-request` rejects an `X-Original-Url` hostname that does not match the `Host` header (nginx authentication-bypass fix), and the password lockout now also covers Basic-auth ProxyAuth and embedded LDAP binds. No migrations or configuration changes.
 
 ---
 
@@ -8,77 +8,70 @@
 
 | Area | Summary |
 |---|---|
-| 🛡️ Security | Fixed two critical `js/type-confusion-through-parameter-tampering` alerts in `shared/url.ts`; non-string URL inputs are rejected (fork hardening H20) |
-| 🔗 ProxyAuth | Path normalization rejects ambiguous encodings, backslashes, control characters and query/fragment delimiters; forward-auth accepts all HTTP methods |
-| 🐘 LDAP | Embedded LDAP server rejects malformed BER integers (empty, negative, oversized, overflow) and message ID 0 |
-| 🎨 Theme | Explicit light/dark theme styles instead of `light-dark()` for older browsers |
-| 📦 Container | Runs as any UID/GID with `docker --user` / compose `user:`; `config` and `db` directories are writable in the image |
-| ✉️ Email | `send_verify_email` returns `400` when the address is already verified |
-| 🌍 i18n | French, Italian, Dutch, Brazilian Portuguese and Russian translation updates |
-| 🛠 CI / Tooling | CodeQL `init`/`analyze` at v4.39.6; new `test:url` harness; `SECURITY.md` URL validation model |
-| 📦 Upgrade | No migrations or configuration changes |
+| 🛡️ OIDC access | Account eligibility (approved, not expired, verified email, required MFA/AMR, client group access) re-checked on grant load, token issuance and device flows; forced sign-out deletes account-scoped OIDC payloads |
+| ⏱️ OIDC rate limiting | Sensitive limiter on all `/oidc` routes; request URLs over 2 KB rejected with HTTP 414 |
+| 🔗 ProxyAuth | `auth-request` requires the `X-Original-Url` hostname to match `Host` (nginx bypass fix); NGINX example updated for request ports |
+| 🔒 Password lockout | Enforced on Basic-auth ProxyAuth and embedded LDAP user binds as well as the login route |
+| 🩺 Healthcheck | GET only (previously matched all methods) |
+| 🛠 CI / Docs | CodeQL `init`/`analyze` at v4.39.7; `upload-pages-artifact` v5.0.1; `SESSION_DOMAIN` docs clarified |
+| 📦 Upgrade | No migrations or configuration changes; check reverse-proxy headers for `auth-request` |
 
 ---
 
 ## ✨ Highlights
 
-### 🛡️ Critical CodeQL alerts fixed (type confusion)
+### 🛡️ Account eligibility on every OIDC grant and token path
 
-CodeQL flagged `shared/url.ts` (`hasAmbiguousRawUrl`) because the `proxyauth_url` query parameter could reach string methods as an array (repeated query parameter).
+Previously a user who was approved and verified at login could keep refreshing tokens or exchanging authorization codes after losing eligibility. Now every grant load and token claim re-checks:
 
-Now:
-- `hasAmbiguousUrl` / `hasAmbiguousRawUrl` accept `unknown` and treat any non-string input (arrays, undefined, numbers) as ambiguous, so callers reject it.
-- `proxyAuth()` and `/api/proxyauth_cb` reject non-string URLs explicitly before use.
-- Registered as fork divergence **H20** (`FORK.md`, enforced by `fork:check`) and covered by the new `test:url` harness.
-- Re-analysis on `mitch-auth`: **0 results**, both alerts closed as **fixed**.
+- Account still exists; `approved`; not expired; email verified (when required); required MFA setup and completed MFA factors (including per-client `require_mfa`); required authentication factors are present (fresh login/MFA errors when not).
+- Client group access is re-verified on the same paths.
+- Access tokens are granted correctly for authorization codes, refresh tokens and device codes (AMR is read from the right token type).
+- Force-ending sessions now also deletes account-scoped OIDC payloads (authorization codes, refresh tokens, device codes), matching the existing cleanup on account deletion.
 
-### 🔗 ProxyAuth URL path hardening
+### ⏱️ OIDC rate limiting and URL size cap
 
-- Pattern and candidate paths are normalized before matching: ambiguous percent-encoding (`%2f`, `%25`, `%3b`, `%3f`, `%23`, `%5c`), double-encoding, malformed encoding, backslashes, control characters and query/fragment delimiters inside paths are rejected.
-- Normal percent-encoded characters (e.g. `%61`) still match, and encoded path characters previously rejected are allowed when unambiguous.
-- `/api/authz/forward-auth` and `/api/authz/auth-request` accept all HTTP methods (previously `GET` only), matching reverse proxies that issue other methods.
-- Wildcard domain patterns are validated for ambiguity too, not just the candidate URL.
+- Every `/oidc` request is rate-limited with the sensitive limiter.
+- OIDC request URLs longer than 2 KB are rejected with `414 URL too long.` before hitting the provider.
+- Server helpers were reorganised; behaviour of existing routes is unchanged.
+- `/healthcheck` now responds to `GET` only.
 
-### 🐘 Embedded LDAP server DoS hardening
+### 🔗 ProxyAuth `auth-request` host verification
 
-- BER integer decoding rejects empty values, negative integers (high bit set) and oversized/overflowing values; encoding rejects negative or non-safe integers.
-- LDAP messages with message ID `0` are rejected.
-- Fork seams for the bind-failure backoff and connection limits remain intact (H2).
+- `/api/authz/auth-request` rejects requests where the hostname in `X-Original-Url` does not match the `Host` header. This closes an authentication-bypass pattern on some nginx configurations where the headers could disagree.
+- Both ProxyAuth endpoints (`forward-auth` and `auth-request`) validate the header URL before calling `proxyAuth()`, returning `400` on malformed or missing headers (previously handled inside `proxyAuth()`).
+- The NGINX example in the docs now sets `Host`, `X-Original-URL` and `X-Forwarded-Host` with request-port variables so the hosts always agree.
 
-### 📦 Non-root container support
+### 🔒 Password lockout on all password routes
 
-- The image creates writable `/app/config` and `/app/db` directories so the server can run as any user, e.g.:
-  ```yaml
-  voidauth:
-    image: ghcr.io/mitchelljfranklin/mitch-auth:1.25.0
-    user: 1000:1000
-  ```
-- `Dockerfile.fork` mirrors upstream's change; the Getting Started docs include the fork image in the new tip.
+- Basic-auth ProxyAuth requests and user binds against the embedded LDAP server now honour the account lockout and record rejected credentials.
+- Fork hardening **H19** is preserved on both new sites: the fork's tri-state bind result means an unreachable LDAP directory (`unavailable`) is never recorded as a password failure and never penalises the source backoff, so infrastructure outages cannot lock accounts out.
 
-### 🎨 Theme compatibility & other changes
+### 🛠 Docs, CI and fixes
 
-- `theme-styles.scss` compiles explicit light and dark palettes keyed to `html.light` / `html.dark` (plus `prefers-color-scheme` fallback) instead of relying on CSS `light-dark()`, restoring colors in older browsers.
-- Primary/contrast color extraction in `generateTheme()` updated for the new compiled CSS.
-- `send_verify_email` now returns `400 Email is already verified.` for verified accounts; the fork's active-verification gate (H6) still prevents re-sending.
-- Upstream removed the blanket `https:` origin allowance from its inline `clientBasedCORS`; the fork keeps its stricter `corsForClient` seam (H11).
-- Translation updates for fr-FR, it-IT, nl-NL, pt-BR and ru-RU.
+- `actions/upload-pages-artifact` bumped to v5.0.1.
+- CodeQL `init` and `analyze` pinned to v4.39.7 (kept in lock-step by `fork:check`).
+- `docs/Configuration.md` clarifies `SESSION_DOMAIN` (Public Suffix List derivation, example).
+- `.github/README.md` and `SECURITY.md` updated to describe OIDC rate limiting, eligibility re-checks and lockout coverage.
 
 ---
 
 ## 📦 Upgrade
 
-- Image: `ghcr.io/mitchelljfranklin/mitch-auth:1.25.0` — multi-arch `linux/amd64` + `linux/arm64`
+- Image: `ghcr.io/mitchelljfranklin/mitch-auth:1.26.0` — multi-arch `linux/amd64` + `linux/arm64`
 - **No database migrations or configuration changes.**
 - Behaviour changes to expect:
-  - ProxyAuth domain patterns or client redirect URIs that contain ambiguous encodings (for example `%2f` inside a path) are now rejected; normal encoded characters still work.
-  - `POST /api/auth/send_verify_email` returns `400` when the email is already verified.
-  - Non-root deployments can use `user: 1000:1000` with writable mounted `config`/`db` directories.
+  - Reverse proxies using ProxyAuth `auth-request` must send a `Host` header whose hostname matches `X-Original-Url`; update your NGINX snippet from the docs if needed.
+  - Unapproved, expired or unverified accounts are rejected when refreshing tokens or exchanging codes, not only at login.
+  - OIDC request URLs over 2 KB return `414`.
+  - `/healthcheck` only responds to `GET`.
+  - Basic-auth ProxyAuth and embedded LDAP binds can lock an account after 10 failed attempts in 10 minutes and are rejected while locked.
 
 ---
 
 ## ✅ Verification
 
-`tsc` / `eslint` clean; `dpdm` circular check and esbuild bundle pass; `fork:check` (27 seams + 39 divergences); production Angular AOT build; `test:integration` (`ldap-guard`, `totp`, `ldap-sync`, `url`) all pass; runtime smoke test with the embedded LDAP server (18/18); CodeQL re-analysis 0 results with both alerts fixed; fork CI and CodeQL green.
+`tsc` / `eslint` clean; `dpdm` circular check and esbuild bundle pass; `fork:check` (27 seams + 41 divergences); production Angular AOT build; `test:integration` (`ldap-guard`, `totp`, `ldap-sync`, `url`) all pass; runtime smoke test with the embedded LDAP server (18/18); CodeQL 0 results / 0 open alerts; fork CI and CodeQL green.
 
 ---
 
