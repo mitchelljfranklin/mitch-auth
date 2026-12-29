@@ -112,13 +112,13 @@ HTTP‑only, Secure, and SameSite=Lax.
 - **OIDC clients** can be restricted to specific user groups. Users not
   in the permitted groups cannot authenticate to those clients. Account
   eligibility (approved, not expired, verified email, required MFA and
-  fresh authentication factors) is re-checked whenever grants are loaded
-  or token claims are added, not only at login. Force-ending sessions also
-  deletes account-scoped OIDC payloads (authorization codes, refresh
-  tokens, device codes).
+  authentication factors) is re-checked when token claims are added
+  (authorization-code exchange, refresh and device flows) and client group
+  access is re-checked at the consent prompt as well, not only at login.
+  Force-ending sessions also deletes account-scoped OIDC payloads
+  (authorization codes, refresh tokens, device codes).
 - **ProxyAuth** enforces domain‑level and group‑based access control at
-  the reverse‑proxy boundary. `auth-request` also rejects requests whose
-  `X-Original-Url` hostname does not match the `Host` header.
+  the reverse‑proxy boundary.
 - **LDAP server** bind operations enforce user lookup and password
   verification. Search and compare operations verify authentication
   before returning results.
