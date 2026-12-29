@@ -6,6 +6,7 @@ This fork tracks [voidauth/voidauth](https://github.com/voidauth/voidauth).
 
 | Upstream base | Merged on |
 |---|---|
+| `725e1be` | 2026-12-29 |
 | `899dd95` | 2026-12-27 |
 | `a1c3599` | 2026-12-21 |
 | `d84a2ec` | 2026-12-14 |
@@ -27,6 +28,12 @@ This fork tracks [voidauth/voidauth](https://github.com/voidauth/voidauth).
 | `b34e524` | 2026-08-26 |
 
 ## Fork changes
+
+### [Unreleased]
+
+#### Upstream sync
+
+- **2026-12-29 sync (3 commits)**: **Revert two over-strict changes from the 2026-12-27 sync** - removed the `loadExistingGrant` override that caused login issues (account eligibility and client group checks remain on token claims via `extraTokenClaims` and group checks at the consent prompt); removed the `auth-request` rejection when `X-Original-Url` hostname did not equal the `Host` header, which broke some nginx topologies (malformed/missing `X-Original-Url` is still rejected with 400). `LoginRequired` messages no longer say "fresh". No migrations
 
 ### [1.26.0] - 2026-12-27
 
