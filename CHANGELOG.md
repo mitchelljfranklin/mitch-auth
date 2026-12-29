@@ -29,7 +29,7 @@ This fork tracks [voidauth/voidauth](https://github.com/voidauth/voidauth).
 
 ## Fork changes
 
-### [Unreleased]
+### [1.26.1] - 2026-12-29
 
 #### Upstream sync
 

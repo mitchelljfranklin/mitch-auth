@@ -1,6 +1,6 @@
-# 🚀 Mitch-Auth v1.26.0 — Eligibility Re-checks, OIDC Rate Limiting & ProxyAuth Host Check
+# 🔧 Mitch-Auth v1.26.1 — Login & NGINX Compatibility Fixes
 
-> **TL;DR** — OIDC grants and tokens now re-verify account eligibility (approval, expiry, email verification, required MFA factors and groups) on every grant load and token claim instead of trusting the login-time decision. All OIDC routes get the sensitive rate limiter and reject URLs over 2 KB. ProxyAuth `auth-request` rejects an `X-Original-Url` hostname that does not match the `Host` header (nginx authentication-bypass fix), and the password lockout now also covers Basic-auth ProxyAuth and embedded LDAP binds. No migrations or configuration changes.
+> **TL;DR** — Fixes two regressions from v1.26.0: OIDC login/consent flows no longer fail due to an over-strict grant check (eligibility checks remain on token issuance and consent), and ProxyAuth `auth-request` works again with nginx setups where `Host` and `X-Original-Url` hosts differ. All other v1.26.0 protections — OIDC sensitive rate limiting, 2 KB URL cap, lockout on all password routes, forced sign-out payload cleanup, GET-only healthcheck — are unchanged.
 
 ---
 
@@ -8,64 +8,37 @@
 
 | Area | Summary |
 |---|---|
-| 🛡️ OIDC access | Account eligibility (approved, not expired, verified email, required MFA/AMR, client group access) re-checked on grant load, token issuance and device flows; forced sign-out deletes account-scoped OIDC payloads |
-| ⏱️ OIDC rate limiting | Sensitive limiter on all `/oidc` routes; request URLs over 2 KB rejected with HTTP 414 |
-| 🔗 ProxyAuth | `auth-request` requires the `X-Original-Url` hostname to match `Host` (nginx bypass fix); NGINX example updated for request ports |
-| 🔒 Password lockout | Enforced on Basic-auth ProxyAuth and embedded LDAP user binds as well as the login route |
-| 🩺 Healthcheck | GET only (previously matched all methods) |
-| 🛠 CI / Docs | CodeQL `init`/`analyze` at v4.39.7; `upload-pages-artifact` v5.0.1; `SESSION_DOMAIN` docs clarified |
-| 📦 Upgrade | No migrations or configuration changes; check reverse-proxy headers for `auth-request` |
+| 🔐 OIDC login | Removed the `loadExistingGrant` override that caused login issues; eligibility (approved, expired, email, MFA/AMR) still re-checked when token claims are added, and client group access is still checked at the consent prompt |
+| ✉️ Errors | `LoginRequired` messages no longer say "fresh" (plain "authentication is required" / "MFA authentication is required") |
+| 🔗 ProxyAuth | `auth-request` no longer rejects requests whose `X-Original-Url` hostname differs from `Host` (broke some nginx topologies); missing or malformed `X-Original-Url` still returns `400` |
+| 📦 Upgrade | No migrations or configuration changes |
 
 ---
 
-## ✨ Highlights
+## ✨ Fixes
 
-### 🛡️ Account eligibility on every OIDC grant and token path
+### 🔐 OIDC login and consent flow restored
 
-Previously a user who was approved and verified at login could keep refreshing tokens or exchanging authorization codes after losing eligibility. Now every grant load and token claim re-checks:
+v1.26.0 added an `loadExistingGrant` override that re-checked account eligibility and client groups while oidc-provider loaded an existing grant. That broke normal login flows for some clients. Upstream removed the override:
 
-- Account still exists; `approved`; not expired; email verified (when required); required MFA setup and completed MFA factors (including per-client `require_mfa`); required authentication factors are present (fresh login/MFA errors when not).
-- Client group access is re-verified on the same paths.
-- Access tokens are granted correctly for authorization codes, refresh tokens and device codes (AMR is read from the right token type).
-- Force-ending sessions now also deletes account-scoped OIDC payloads (authorization codes, refresh tokens, device codes), matching the existing cleanup on account deletion.
+- Account eligibility is still enforced when token claims are produced (`extraTokenClaims` on authorization-code exchange, refresh token and device code flows), with the correct AMR source for each token type.
+- Client group access is still enforced at the consent prompt and on token claims.
+- Forced sign-out still deletes account-scoped OIDC payloads.
 
-### ⏱️ OIDC rate limiting and URL size cap
+### 🔗 ProxyAuth `auth-request` compatibility
 
-- Every `/oidc` request is rate-limited with the sensitive limiter.
-- OIDC request URLs longer than 2 KB are rejected with `414 URL too long.` before hitting the provider.
-- Server helpers were reorganised; behaviour of existing routes is unchanged.
-- `/healthcheck` now responds to `GET` only.
-
-### 🔗 ProxyAuth `auth-request` host verification
-
-- `/api/authz/auth-request` rejects requests where the hostname in `X-Original-Url` does not match the `Host` header. This closes an authentication-bypass pattern on some nginx configurations where the headers could disagree.
-- Both ProxyAuth endpoints (`forward-auth` and `auth-request`) validate the header URL before calling `proxyAuth()`, returning `400` on malformed or missing headers (previously handled inside `proxyAuth()`).
-- The NGINX example in the docs now sets `Host`, `X-Original-URL` and `X-Forwarded-Host` with request-port variables so the hosts always agree.
-
-### 🔒 Password lockout on all password routes
-
-- Basic-auth ProxyAuth requests and user binds against the embedded LDAP server now honour the account lockout and record rejected credentials.
-- Fork hardening **H19** is preserved on both new sites: the fork's tri-state bind result means an unreachable LDAP directory (`unavailable`) is never recorded as a password failure and never penalises the source backoff, so infrastructure outages cannot lock accounts out.
-
-### 🛠 Docs, CI and fixes
-
-- `actions/upload-pages-artifact` bumped to v5.0.1.
-- CodeQL `init` and `analyze` pinned to v4.39.7 (kept in lock-step by `fork:check`).
-- `docs/Configuration.md` clarifies `SESSION_DOMAIN` (Public Suffix List derivation, example).
-- `.github/README.md` and `SECURITY.md` updated to describe OIDC rate limiting, eligibility re-checks and lockout coverage.
+v1.26.0 added a `Host` vs `X-Original-Url` hostname equality check to `auth-request`, which rejected requests on some valid nginx topologies. Upstream removed that check. The endpoint still validates the `X-Original-Url` header and returns `400` when it is missing or not a valid URL, and `forward-auth` still validates the forwarded headers.
 
 ---
 
 ## 📦 Upgrade
 
-- Image: `ghcr.io/mitchelljfranklin/mitch-auth:1.26.0` — multi-arch `linux/amd64` + `linux/arm64`
+- Image: `ghcr.io/mitchelljfranklin/mitch-auth:1.26.1` — multi-arch `linux/amd64` + `linux/arm64`
 - **No database migrations or configuration changes.**
-- Behaviour changes to expect:
-  - Reverse proxies using ProxyAuth `auth-request` must send a `Host` header whose hostname matches `X-Original-Url`; update your NGINX snippet from the docs if needed.
-  - Unapproved, expired or unverified accounts are rejected when refreshing tokens or exchanging codes, not only at login.
-  - OIDC request URLs over 2 KB return `414`.
-  - `/healthcheck` only responds to `GET`.
-  - Basic-auth ProxyAuth and embedded LDAP binds can lock an account after 10 failed attempts in 10 minutes and are rejected while locked.
+- No action required for reverse proxies; v1.26.0 behaviour changes that remain in effect:
+  - OIDC request URLs over 2 KB return `414`; OIDC endpoints use the sensitive rate limiter.
+  - `/healthcheck` responds to `GET` only.
+  - Basic-auth ProxyAuth and embedded LDAP binds can lock an account after 10 failed attempts in 10 minutes.
 
 ---
 
